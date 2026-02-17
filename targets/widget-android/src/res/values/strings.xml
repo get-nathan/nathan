@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="small_workflow_shortcut_title">Workflow Shortcut</string>
+    <string name="small_workflow_shortcut_description">Quickly open a workflow</string>
+    <string name="medium_workflow_stats_title">Workflow Stats</string>
+    <string name="medium_workflow_stats_description">View execution count and last run status</string>
+    <string name="large_workflows_list_title">Recent Workflows</string>
+    <string name="large_workflows_list_description">View your workflows sorted by most recently executed</string>
+    <string name="widget_loading">Loading…</string>
+</resources>

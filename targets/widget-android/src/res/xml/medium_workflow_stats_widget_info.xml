@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:initialLayout="@layout/sample_widget"
+	android:previewImage="@drawable/workflow_stats_preview"
+    android:minWidth="250dp"
+    android:minHeight="110dp"
+    android:targetCellWidth="4"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="900000"
+    android:description="@string/medium_workflow_stats_description"
+    android:widgetCategory="home_screen"
+    android:configure="package_name.MediumWorkflowStatsConfigurationActivity"
+    android:widgetFeatures="reconfigurable"
+/>

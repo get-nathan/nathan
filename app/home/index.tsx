@@ -1,0 +1,596 @@
+import { fetchUser } from '@/api/queries/general'
+import { fetchProjects } from '@/api/queries/project'
+import { fetchWorkflows } from '@/api/queries/workflow'
+import InsightsCard from '@/components/InsightsCard'
+import WorkflowCard from '@/components/WorkflowCard'
+import { HeaderTouchableOpacity } from '@/components/base/HeaderTouchableOpacity'
+import RefreshControl from '@/components/base/RefreshControl'
+import { queryClient } from '@/lib/query'
+import { mmkvStorage } from '@/lib/storage'
+import { usePersistedStore } from '@/store/persisted'
+import { COLORS } from '@/theme/colors'
+import { Ionicons } from '@expo/vector-icons'
+import { HeaderButton } from '@react-navigation/elements'
+import Sentry from '@sentry/react-native'
+import { useQueries, useQuery } from '@tanstack/react-query'
+import { isLiquidGlassAvailable } from 'expo-glass-effect'
+import * as Haptics from 'expo-haptics'
+import { router, useNavigation } from 'expo-router'
+import * as StoreReview from 'expo-store-review'
+import { usePlacement, useSuperwall, useUser } from 'expo-superwall'
+import * as WebBrowser from 'expo-web-browser'
+import ms from 'ms'
+import { useEffect, useMemo } from 'react'
+import { useLayoutEffect } from 'react'
+import {
+    Alert,
+    Image,
+    ScrollView,
+    Text,
+    TouchableOpacity,
+    View,
+    useWindowDimensions,
+} from 'react-native'
+import ContextMenu from 'react-native-context-menu-view'
+// import SquircleView from 'react-native-fast-squircle'
+
+export default function HomeScreen() {
+    const navigation = useNavigation()
+    const { registerPlacement } = usePlacement()
+    const { subscriptionStatus } = useUser()
+    const { getPresentationResult } = useSuperwall()
+    const { width: windowWidth } = useWindowDimensions()
+
+    const connections = usePersistedStore((state) => state.connections)
+    const currentConnection = usePersistedStore((state) => state.currentConnection)
+    const currentProjectId = useMemo(() => currentConnection?.currentProjectId, [currentConnection])
+
+    const removeConnection = usePersistedStore((state) => state.removeConnection)
+    const switchConnection = usePersistedStore((state) => state.switchConnection)
+
+    const usersQueries = useQueries({
+        queries: connections.map((connection) => ({
+            queryKey: ['users', connection.id],
+            queryFn: async () => {
+                const user = await fetchUser({ connectionId: connection.id })
+                return user
+            },
+            enabled: !!connection,
+        })),
+    })
+
+    const usersProjectsQuery = useQueries({
+        queries: connections.map((connection) => ({
+            queryKey: ['users', connection.id, 'projects'],
+            queryFn: async () => {
+                const projects = await fetchProjects({ connectionId: connection.id })
+                return {
+                    connectionId: connection.id,
+                    projects: projects,
+                }
+            },
+            enabled: !!connection.id,
+        })),
+    })
+
+    const projectWorkflowsQuery = useQuery({
+        queryKey: ['projects', currentProjectId, 'workflows'],
+        queryFn: () => fetchWorkflows({ filter: { projectId: currentProjectId } }),
+        enabled: !!currentProjectId,
+    })
+
+    const currentUser = useMemo(() => {
+        return usersQueries.find((u) => u.data?.id === currentConnection?.id)?.data
+    }, [usersQueries, currentConnection?.id])
+
+    const currentUserProjects = useMemo(() => {
+        return (
+            usersProjectsQuery.find((u) => u.data?.connectionId === currentConnection?.id)?.data
+                ?.projects || []
+        )
+    }, [usersProjectsQuery, currentConnection?.id])
+
+    const currentProject = useMemo(() => {
+        if (!currentProjectId || !currentUserProjects || currentUserProjects.length === 0)
+            return undefined
+        return currentUserProjects.find((p) => p.id === currentProjectId)
+    }, [currentUserProjects, currentProjectId])
+
+    useEffect(() => {
+        // this is needed on first login, and when switching connections (not accounts/teams/workspaces)
+        // to pick a projectId from the received ones
+        // console.log('currentProjectId', currentProjectId)
+        if (!currentProjectId && currentUserProjects?.length > 0) {
+            switchConnection({
+                connectionId: currentUser?.id!,
+                projectId: currentUserProjects[0].id,
+            })
+        }
+
+        // sets a new project if the user lost access to the current one
+        if (
+            currentProject &&
+            !currentUserProjects?.find((project) => project.id === currentProjectId)
+        ) {
+            for (const project of currentUserProjects) {
+                switchConnection({ connectionId: currentConnection?.id!, projectId: project.id })
+                break
+            }
+        }
+    }, [
+        currentProjectId,
+        currentUserProjects,
+        currentUser,
+        switchConnection,
+        currentProject,
+        currentConnection?.id,
+    ])
+
+    const latestWorkflows = useMemo(() => {
+        if (!projectWorkflowsQuery.data?.data) return []
+
+        if (windowWidth < 744) {
+            return projectWorkflowsQuery.data.data.slice(0, 5)
+        }
+
+        if (windowWidth < 1024) {
+            return projectWorkflowsQuery.data.data.slice(0, 8)
+        }
+
+        if (windowWidth < 1280) {
+            return projectWorkflowsQuery.data.data.slice(0, 11)
+        }
+
+        return projectWorkflowsQuery.data.data.slice(0, 14)
+    }, [projectWorkflowsQuery.data, windowWidth])
+
+    const cardWidth = useMemo(() => {
+        if (windowWidth < 744) {
+            return '47.5%'
+        }
+
+        if (windowWidth < 1024) {
+            return '31.6%'
+        }
+
+        if (windowWidth < 1280) {
+            return '23.6%'
+        }
+
+        return '18.9%'
+    }, [windowWidth])
+
+    //! re-add
+    // useEffect(() => {
+    //     if (subscriptionStatus.status !== 'INACTIVE') {
+    //         QuickActions.isSupported().then((supported) => {
+    //             if (!supported) return
+    //             QuickActions.setItems(
+    //                 Platform.OS === 'ios'
+    //                     ? [
+    //                           {
+    //                               id: '0',
+    //                               title: 'Bugs?',
+    //                               subtitle: 'Open an issue on GitHub!',
+    //                               icon: 'mail',
+    //                           },
+    //                       ]
+    //                     : []
+    //             )
+    //         })
+    //         return
+    //     }
+
+    //     try {
+    //         getPresentationResult('LifetimeOffer_1').then((presentationResult) => {
+    //             if (
+    //                 ['placementnotfound', 'noaudiencematch'].includes(
+    //                     presentationResult.type.toLowerCase()
+    //                 )
+    //             ) {
+    //                 return
+    //             }
+    //             setTimeout(() => {
+    //                 registerPlacement({
+    //                     placement: 'LifetimeOffer_1',
+    //                     feature: () => {
+    //                         Alert.alert('Congrats!', 'You unlocked lifetime access to Nathan.')
+    //                     },
+    //                 }).catch((error) => {
+    //                     Sentry.captureException(error)
+    //                     console.error('Error registering LifetimeOffer_1', error)
+    //                 })
+    //             }, 1000)
+    //         })
+
+    //         QuickActions.isSupported().then((supported) => {
+    //             if (!supported) return
+    //             QuickActions.setItems([
+    //                 {
+    //                     id: '0',
+    //                     title:
+    //                         Platform.OS === 'android'
+    //                             ? "Don't delete me ): Tap here!"
+    //                             : "Don't delete me ):",
+    //                     subtitle: "Here's 50% off for life!",
+    //                     icon: 'love',
+    //                     params: { href: '/?showLfo1=1' },
+    //                 },
+    //             ])
+    //         })
+    //     } catch (error) {
+    //         Sentry.captureException(error)
+    //     }
+    // }, [registerPlacement, getPresentationResult, subscriptionStatus.status])
+
+    useLayoutEffect(() => {
+        if (!currentUser) return
+        if (!currentProject) return
+
+        navigation.setOptions({
+            headerShown: true,
+            title: currentProject?.type === 'personal' ? 'Personal' : currentProject?.name,
+            headerLargeTitle: true,
+            headerLeft: () => (
+                <ContextMenu
+                    dropdownMenuMode={true}
+                    actions={[
+                        ...usersQueries.map((u) => ({
+                            title: u.data?.email || 'Unknown',
+                            inlineChildren: true,
+                            actions: [
+                                ...(usersProjectsQuery
+                                    .filter((p) => p.data)
+                                    .filter((p) => p.data!.connectionId === u.data?.id)
+                                    .map((p) => p.data!.projects)
+                                    .flatMap((projects) =>
+                                        projects.map((project) => ({
+                                            title:
+                                                project.type === 'personal'
+                                                    ? 'Personal'
+                                                    : project.name,
+                                            subtitle:
+                                                project.type === 'personal'
+                                                    ? project.name.split(' <')[0] // default name is in `Name <email>` format
+                                                    : project.description || undefined,
+                                            destructive: false,
+                                            systemIcon: 'smallcircle.filled.circle',
+                                        }))
+                                    ) || []),
+
+                                {
+                                    title: 'Remove Connection',
+                                    systemIcon: 'trash',
+                                    destructive: true,
+                                },
+                            ],
+                        })),
+                        {
+                            title: 'Notifications',
+                            systemIcon: 'bell',
+                            destructive: false,
+                        },
+                        {
+                            title: 'Add Connection',
+                            systemIcon: 'plus',
+                            destructive: false,
+                        },
+                    ]}
+                    onPress={(e) => {
+                        if (e.nativeEvent.name === 'Remove Connection') {
+                            const [userPath] = e.nativeEvent.indexPath // [userPath, actionPath]
+
+                            Alert.alert(
+                                'Remove Connection',
+                                'Are you sure you want to remove this connection?',
+                                [
+                                    {
+                                        text: 'Remove',
+                                        onPress: () => {
+                                            // we can  use the same index because they get displayed in the same order
+                                            const connectionId = usersQueries[userPath].data?.id
+                                            if (!connectionId) return
+
+                                            removeConnection(connectionId)
+
+                                            // if we had 1 connection before, we will have none
+                                            if (connections.length === 1) {
+                                                mmkvStorage.clearAll()
+                                                router.dismissAll()
+                                                router.replace('/login')
+                                                queryClient.clear()
+                                                return
+                                            }
+                                        },
+                                        style: 'destructive',
+                                    },
+                                    {
+                                        text: 'Cancel',
+                                        style: 'cancel',
+                                    },
+                                ]
+                            )
+
+                            return
+                        }
+
+                        if (e.nativeEvent.name === 'Add Connection') {
+                            const featureFn = () => {
+                                router.push('/login')
+                            }
+
+                            if (__DEV__) {
+                                featureFn()
+                                return
+                            }
+
+                            registerPlacement({
+                                placement: 'AddConnection',
+                                feature: featureFn,
+                            }).catch((error) => {
+                                Sentry.captureException(error)
+                                console.error('Error registering AddConnection', error)
+                                Alert.alert('Error', 'Something went wrong, please try again.')
+                            })
+                            return
+                        }
+
+                        if (e.nativeEvent.name === 'Notifications') {
+                            const featureFn = () => {
+                                router.push('/notifications')
+                            }
+
+                            if (__DEV__) {
+                                featureFn()
+                                return
+                            }
+
+                            registerPlacement({
+                                placement: 'OpenNotifications',
+                                feature: featureFn,
+                            }).catch((error) => {
+                                Sentry.captureException(error)
+                                console.error('Error registering OpenNotifications', error)
+                                Alert.alert('Error', 'Something went wrong, please try again.')
+                            })
+                            return
+                        }
+
+                        const [userPath, projectPath] = e.nativeEvent.indexPath
+                        const selectedUser = usersQueries[userPath].data
+                        const selectedProject =
+                            usersProjectsQuery[userPath].data?.projects.at(projectPath)
+                        if (!selectedProject || !selectedUser) return
+
+                        switchConnection({
+                            connectionId: selectedUser.id,
+                            projectId: selectedProject.id,
+                        })
+                    }}
+                >
+                    <HeaderButton
+                        style={{
+                            marginRight: isLiquidGlassAvailable() ? undefined : 10,
+                        }}
+                    >
+                        <Image
+                            source={require('@/assets/icon.png')}
+                            borderRadius={16}
+                            style={{ width: 32, height: 32 }}
+                        />
+                    </HeaderButton>
+                </ContextMenu>
+            ),
+            headerRight: () => (
+                <ContextMenu
+                    actions={[
+                        {
+                            title: 'Credentials',
+                            systemIcon: 'arrow.up.circle',
+                        },
+                        {
+                            title: 'Executions',
+                            systemIcon: 'globe',
+                        },
+                        //! re-add
+                        // {
+                        //     title: 'Icons',
+                        //     systemIcon: 'app.gift',
+                        // },
+                        // {
+                        //     title: 'Feedback',
+                        //     systemIcon: 'message',
+                        // },
+                        // {
+                        //     title: 'Rate',
+                        //     systemIcon: 'star.fill',
+                        // },
+                        {
+                            title: 'More Features',
+                            systemIcon: 'star',
+                        },
+                    ]}
+                    dropdownMenuMode={true}
+                    onPress={async (e) => {
+                        if (e.nativeEvent.name === 'Credentials') {
+                            router.push('/credentials/')
+                            return
+                        }
+                        if (e.nativeEvent.name === 'Executions') {
+                            router.push('/executions/all')
+                            return
+                        }
+                        if (e.nativeEvent.name === 'More Features') {
+                            Alert.alert(
+                                'Vrrom Vroom!',
+                                'More features, including an integrated editor, are coming soon!\n\nWould you like to boost the development process by surprising us with a ⭐?',
+                                [
+                                    {
+                                        text: 'Sure!',
+                                        onPress: () => {
+                                            alert('Thank you!')
+                                        },
+                                        style: 'default',
+                                    },
+                                    {
+                                        text: 'No',
+                                        style: 'cancel',
+                                    },
+                                ]
+                            )
+                            return
+                        }
+                        if (e.nativeEvent.name === 'Icons') {
+                            if (__DEV__) {
+                                router.push('/icons')
+                                return
+                            }
+
+                            registerPlacement({
+                                placement: 'AppIcons',
+                                feature: () => {
+                                    router.push('/icons')
+                                },
+                            })
+                            return
+                        }
+                        if (e.nativeEvent.name === 'Feedback') {
+                            await WebBrowser.openBrowserAsync(process.env.EXPO_PUBLIC_FEEDBACK_URL!)
+                            return
+                        }
+                        if (e.nativeEvent.name === 'Rate') {
+                            Alert.alert(
+                                'Do you like Nathan?',
+                                'Let us know about your experience.',
+                                [
+                                    {
+                                        text: 'No',
+                                        onPress: () => {
+                                            Alert.alert(
+                                                'Thank you!',
+                                                'Your review has been sent successfully.'
+                                            )
+                                        },
+                                    },
+                                    {
+                                        text: 'Yes',
+                                        onPress: () => {
+                                            if (
+                                                usePersistedStore.getState().installationTs <
+                                                Date.now() - ms('1d')
+                                            ) {
+                                                StoreReview.requestReview()
+                                                return
+                                            }
+
+                                            registerPlacement({
+                                                placement: 'LifetimeOffer_1_Show',
+                                                feature: async () => {
+                                                    await StoreReview.requestReview()
+                                                },
+                                            }).catch((error) => {
+                                                Sentry.captureException(error)
+                                                console.error(
+                                                    'Error registering LifetimeOffer_1_Show for Rate',
+                                                    error
+                                                )
+                                            })
+                                        },
+                                    },
+                                ]
+                            )
+                            return
+                        }
+                    }}
+                >
+                    <HeaderTouchableOpacity>
+                        <Ionicons name="ellipsis-horizontal-sharp" size={32} color={COLORS.text} />
+                    </HeaderTouchableOpacity>
+                </ContextMenu>
+            ),
+        })
+    }, [
+        navigation,
+        currentUser,
+        usersQueries,
+        removeConnection,
+        switchConnection,
+        connections.length,
+        registerPlacement,
+        currentProject,
+        usersProjectsQuery,
+    ])
+
+    if (!currentUser) return null
+
+    return (
+        <>
+            <ScrollView
+                style={{
+                    flex: 1,
+                }}
+                contentContainerStyle={{
+                    paddingTop: 16,
+                    paddingBottom: 40,
+                    // gap: 12,
+                }}
+                refreshControl={<RefreshControl onRefresh={projectWorkflowsQuery.refetch} />}
+                showsVerticalScrollIndicator={false}
+                contentInsetAdjustmentBehavior="automatic"
+            >
+                <View style={{ flexDirection: 'column', paddingHorizontal: 16, gap: 20 }}>
+                    {/* Insights */}
+                    <InsightsCard />
+
+                    {/* Recent Projects + View All Projects */}
+                    <View
+                        style={{
+                            flexDirection: 'row',
+                            flexWrap: 'wrap',
+                            gap: 18,
+                            // backgroundColor: 'blue',
+                        }}
+                    >
+                        {latestWorkflows.map((workflow) => (
+                            <WorkflowCard workflow={workflow} key={workflow.id} />
+                        ))}
+
+                        <View
+                            // borderRadius={12}
+                            style={{
+                                width: cardWidth,
+                                height: 180,
+                                backgroundColor: COLORS.bgLevel2,
+                                elevation: 3,
+                                overflow: 'hidden',
+                                borderWidth: 1,
+                                borderColor: COLORS.hr,
+                                borderRadius: 12,
+                            }}
+                        >
+                            <TouchableOpacity
+                                style={{
+                                    flex: 1,
+                                    justifyContent: 'center',
+                                    alignItems: 'center',
+                                    gap: 12,
+                                }}
+                                onPress={() => {
+                                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Rigid)
+                                    router.push('/workflows/all')
+                                }}
+                            >
+                                <Ionicons
+                                    name="arrow-forward-circle-outline"
+                                    size={32}
+                                    color={COLORS.textMuted}
+                                />
+                                <Text style={{ color: COLORS.text }}>View All Workflows</Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                </View>
+            </ScrollView>
+        </>
+    )
+}
