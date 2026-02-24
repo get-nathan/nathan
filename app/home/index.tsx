@@ -4,7 +4,9 @@ import { fetchWorkflows } from '@/api/queries/workflow'
 import InsightsCard from '@/components/InsightsCard'
 import WorkflowCard from '@/components/WorkflowCard'
 import { HeaderTouchableOpacity } from '@/components/base/HeaderTouchableOpacity'
+import buildPlaceholder from '@/components/base/Placeholder'
 import RefreshControl from '@/components/base/RefreshControl'
+import { useElapsedTimeout } from '@/lib/hooks'
 import { queryClient } from '@/lib/query'
 import { mmkvStorage } from '@/lib/storage'
 import { usePersistedStore } from '@/store/persisted'
@@ -15,16 +17,17 @@ import Sentry from '@sentry/react-native'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { isLiquidGlassAvailable } from 'expo-glass-effect'
 import * as Haptics from 'expo-haptics'
+import * as QuickActions from 'expo-quick-actions'
 import { router, useNavigation } from 'expo-router'
 import * as StoreReview from 'expo-store-review'
 import { usePlacement, useSuperwall, useUser } from 'expo-superwall'
 import * as WebBrowser from 'expo-web-browser'
 import ms from 'ms'
-import { useEffect, useMemo } from 'react'
-import { useLayoutEffect } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo } from 'react'
 import {
     Alert,
     Image,
+    Platform,
     ScrollView,
     Text,
     TouchableOpacity,
@@ -32,7 +35,6 @@ import {
     useWindowDimensions,
 } from 'react-native'
 import ContextMenu from 'react-native-context-menu-view'
-// import SquircleView from 'react-native-fast-squircle'
 
 export default function HomeScreen() {
     const navigation = useNavigation()
@@ -79,22 +81,34 @@ export default function HomeScreen() {
         enabled: !!currentProjectId,
     })
 
+    const currentConnectionIndex = useMemo(() => {
+        return connections.findIndex((connection) => connection.id === currentConnection?.id)
+    }, [connections, currentConnection?.id])
+
+    const currentUserQuery =
+        currentConnectionIndex >= 0 ? usersQueries[currentConnectionIndex] : null
+    const currentProjectsQuery =
+        currentConnectionIndex >= 0 ? usersProjectsQuery[currentConnectionIndex] : null
+
     const currentUser = useMemo(() => {
-        return usersQueries.find((u) => u.data?.id === currentConnection?.id)?.data
-    }, [usersQueries, currentConnection?.id])
+        return currentUserQuery?.data
+    }, [currentUserQuery?.data])
 
     const currentUserProjects = useMemo(() => {
-        return (
-            usersProjectsQuery.find((u) => u.data?.connectionId === currentConnection?.id)?.data
-                ?.projects || []
-        )
-    }, [usersProjectsQuery, currentConnection?.id])
+        return currentProjectsQuery?.data?.projects || []
+    }, [currentProjectsQuery?.data?.projects])
 
     const currentProject = useMemo(() => {
         if (!currentProjectId || !currentUserProjects || currentUserProjects.length === 0)
             return undefined
         return currentUserProjects.find((p) => p.id === currentProjectId)
     }, [currentUserProjects, currentProjectId])
+
+    const hasValidHomeContext = useMemo(
+        () => !!currentUser && !!currentProject,
+        [currentUser, currentProject]
+    )
+    const canShowHomeEmptyLabel = useElapsedTimeout()
 
     useEffect(() => {
         // this is needed on first login, and when switching connections (not accounts/teams/workspaces)
@@ -160,72 +174,249 @@ export default function HomeScreen() {
         return '18.9%'
     }, [windowWidth])
 
-    //! re-add
-    // useEffect(() => {
-    //     if (subscriptionStatus.status !== 'INACTIVE') {
-    //         QuickActions.isSupported().then((supported) => {
-    //             if (!supported) return
-    //             QuickActions.setItems(
-    //                 Platform.OS === 'ios'
-    //                     ? [
-    //                           {
-    //                               id: '0',
-    //                               title: 'Bugs?',
-    //                               subtitle: 'Open an issue on GitHub!',
-    //                               icon: 'mail',
-    //                           },
-    //                       ]
-    //                     : []
-    //             )
-    //         })
-    //         return
-    //     }
+    useEffect(() => {
+        if (subscriptionStatus.status !== 'INACTIVE') {
+            QuickActions.isSupported().then((supported) => {
+                if (!supported) return
+                QuickActions.setItems(
+                    Platform.OS === 'ios'
+                        ? [
+                              {
+                                  id: '0',
+                                  title: 'Bugs?',
+                                  subtitle: 'Open an issue on GitHub!',
+                                  icon: 'mail',
+                              },
+                          ]
+                        : []
+                )
+            })
+            return
+        }
 
-    //     try {
-    //         getPresentationResult('LifetimeOffer_1').then((presentationResult) => {
-    //             if (
-    //                 ['placementnotfound', 'noaudiencematch'].includes(
-    //                     presentationResult.type.toLowerCase()
-    //                 )
-    //             ) {
-    //                 return
-    //             }
-    //             setTimeout(() => {
-    //                 registerPlacement({
-    //                     placement: 'LifetimeOffer_1',
-    //                     feature: () => {
-    //                         Alert.alert('Congrats!', 'You unlocked lifetime access to Nathan.')
-    //                     },
-    //                 }).catch((error) => {
-    //                     Sentry.captureException(error)
-    //                     console.error('Error registering LifetimeOffer_1', error)
-    //                 })
-    //             }, 1000)
-    //         })
+        try {
+            getPresentationResult('LifetimeOffer_1').then((presentationResult) => {
+                if (
+                    ['placementnotfound', 'noaudiencematch'].includes(
+                        presentationResult.type.toLowerCase()
+                    )
+                ) {
+                    return
+                }
+                setTimeout(() => {
+                    registerPlacement({
+                        placement: 'LifetimeOffer_1',
+                        feature: () => {
+                            Alert.alert('Congrats!', 'You unlocked lifetime access to Nathan.')
+                        },
+                    }).catch((error) => {
+                        Sentry.captureException(error)
+                        console.error('Error registering LifetimeOffer_1', error)
+                    })
+                }, 1000)
+            })
 
-    //         QuickActions.isSupported().then((supported) => {
-    //             if (!supported) return
-    //             QuickActions.setItems([
-    //                 {
-    //                     id: '0',
-    //                     title:
-    //                         Platform.OS === 'android'
-    //                             ? "Don't delete me ): Tap here!"
-    //                             : "Don't delete me ):",
-    //                     subtitle: "Here's 50% off for life!",
-    //                     icon: 'love',
-    //                     params: { href: '/?showLfo1=1' },
-    //                 },
-    //             ])
-    //         })
-    //     } catch (error) {
-    //         Sentry.captureException(error)
-    //     }
-    // }, [registerPlacement, getPresentationResult, subscriptionStatus.status])
+            QuickActions.isSupported().then((supported) => {
+                if (!supported) return
+                QuickActions.setItems([
+                    {
+                        id: '0',
+                        title:
+                            Platform.OS === 'android'
+                                ? 'Tap here for 50% off!'
+                                : "Don't delete me ):",
+                        subtitle: "Here's 50% off for life!",
+                        icon: 'love',
+                        params: { href: '/?showLfo1=1' },
+                    },
+                ])
+            })
+        } catch (error) {
+            Sentry.captureException(error)
+        }
+    }, [registerPlacement, getPresentationResult, subscriptionStatus.status])
+
+    const handleAddConnection = useCallback(() => {
+        const featureFn = () => {
+            router.push('/login')
+        }
+
+        if (__DEV__) {
+            featureFn()
+            return
+        }
+
+        registerPlacement({
+            placement: 'AddConnection',
+            feature: featureFn,
+        }).catch((error) => {
+            Sentry.captureException(error)
+            console.error('Error registering AddConnection', error)
+            Alert.alert('Error', 'Something went wrong, please try again.')
+        })
+    }, [registerPlacement])
+
+    const handleOpenNotifications = useCallback(() => {
+        const featureFn = () => {
+            router.push('/notifications')
+        }
+
+        if (__DEV__) {
+            featureFn()
+            return
+        }
+
+        registerPlacement({
+            placement: 'OpenNotifications',
+            feature: featureFn,
+        }).catch((error) => {
+            Sentry.captureException(error)
+            console.error('Error registering OpenNotifications', error)
+            Alert.alert('Error', 'Something went wrong, please try again.')
+        })
+    }, [registerPlacement])
+
+    const confirmRemoveConnection = useCallback(
+        (connectionId?: string) => {
+            if (!connectionId) return
+
+            Alert.alert('Remove Connection', 'Are you sure you want to remove this connection?', [
+                {
+                    text: 'Remove',
+                    onPress: () => {
+                        removeConnection(connectionId)
+
+                        // if we had 1 connection before, we will have none
+                        if (connections.length === 1) {
+                            mmkvStorage.clearAll()
+                            router.dismissAll()
+                            router.replace('/login')
+                            queryClient.clear()
+                            return
+                        }
+                    },
+                    style: 'destructive',
+                },
+                {
+                    text: 'Cancel',
+                    style: 'cancel',
+                },
+            ])
+        },
+        [connections.length, removeConnection]
+    )
+
+    const fallbackHeaderActions = useMemo(() => {
+        return [
+            ...connections.map((connection) => ({
+                title: connection.email || 'Unknown',
+                subtitle:
+                    connection.id === currentConnection?.id ? 'Current Connection' : undefined,
+                systemIcon: connection.id === currentConnection?.id ? 'checkmark.circle' : 'circle',
+                destructive: false,
+            })),
+            {
+                title: 'Remove Current Connection',
+                systemIcon: 'trash',
+                destructive: true,
+            },
+            {
+                title: 'Add Connection',
+                systemIcon: 'plus',
+                destructive: false,
+            },
+        ]
+    }, [connections, currentConnection?.id])
+
+    const HomePlaceholder = useMemo(() => {
+        const isCurrentContextLoading =
+            !!currentConnection &&
+            !!(currentUserQuery?.isLoading || currentProjectsQuery?.isLoading || false)
+        const isCurrentContextError =
+            !hasValidHomeContext && !!(currentUserQuery?.isError || currentProjectsQuery?.isError)
+
+        const homeEmptyLabel = (() => {
+            if (!canShowHomeEmptyLabel) {
+                return ''
+            }
+            if (!currentConnection) {
+                return 'No connection selected. Use the top-left menu to add or switch connections.'
+            }
+            if (!currentUser) {
+                return 'This connection looks invalid. Use the top-left menu to switch, remove, or add a connection.'
+            }
+            if (!currentProject) {
+                return 'Could not load a valid project. Use the top-left menu to switch, remove, or add a connection.'
+            }
+            return 'Home is temporarily unavailable, are you connected to the internet?'
+        })()
+
+        return buildPlaceholder({
+            isLoading: isCurrentContextLoading,
+            isError: isCurrentContextError,
+            hasData: hasValidHomeContext,
+            emptyLabel: homeEmptyLabel,
+            errorLabel:
+                'Could not refresh this connection. Use the top-left menu to switch, remove, or add a connection.',
+        })
+    }, [
+        hasValidHomeContext,
+        currentConnection,
+        currentUser,
+        currentProject,
+        canShowHomeEmptyLabel,
+        currentUserQuery?.isLoading,
+        currentProjectsQuery?.isLoading,
+        currentUserQuery?.isError,
+        currentProjectsQuery?.isError,
+    ])
 
     useLayoutEffect(() => {
-        if (!currentUser) return
-        if (!currentProject) return
+        if (!hasValidHomeContext) {
+            navigation.setOptions({
+                headerShown: true,
+                title: currentConnection?.email || 'Connection Issue',
+                headerLargeTitle: true,
+                headerLeft: () => (
+                    <ContextMenu
+                        dropdownMenuMode={true}
+                        actions={fallbackHeaderActions}
+                        onPress={(e) => {
+                            if (e.nativeEvent.name === 'Add Connection') {
+                                handleAddConnection()
+                                return
+                            }
+
+                            if (e.nativeEvent.name === 'Remove Current Connection') {
+                                confirmRemoveConnection(currentConnection?.id)
+                                return
+                            }
+
+                            const [connectionPath] = e.nativeEvent.indexPath
+                            const selectedConnection = connections[connectionPath]
+                            if (!selectedConnection) return
+                            switchConnection({
+                                connectionId: selectedConnection.id,
+                            })
+                        }}
+                    >
+                        <HeaderButton
+                            style={{
+                                marginRight: isLiquidGlassAvailable() ? undefined : 10,
+                            }}
+                        >
+                            <Image
+                                source={require('@/assets/icon.png')}
+                                borderRadius={16}
+                                style={{ width: 32, height: 32 }}
+                            />
+                        </HeaderButton>
+                    </ContextMenu>
+                ),
+                headerRight: () => null,
+            })
+            return
+        }
 
         navigation.setOptions({
             headerShown: true,
@@ -251,7 +442,10 @@ export default function HomeScreen() {
                                                     : project.name,
                                             subtitle:
                                                 project.type === 'personal'
-                                                    ? project.name.split(' <')[0] // default name is in `Name <email>` format
+                                                    ? project.name
+                                                          .split(' <')[0]
+                                                          .replaceAll('<', '')
+                                                          .replaceAll('>', '') // default name is in `Name <email>` format
                                                     : project.description || undefined,
                                             destructive: false,
                                             systemIcon: 'smallcircle.filled.circle',
@@ -279,80 +473,20 @@ export default function HomeScreen() {
                     onPress={(e) => {
                         if (e.nativeEvent.name === 'Remove Connection') {
                             const [userPath] = e.nativeEvent.indexPath // [userPath, actionPath]
-
-                            Alert.alert(
-                                'Remove Connection',
-                                'Are you sure you want to remove this connection?',
-                                [
-                                    {
-                                        text: 'Remove',
-                                        onPress: () => {
-                                            // we can  use the same index because they get displayed in the same order
-                                            const connectionId = usersQueries[userPath].data?.id
-                                            if (!connectionId) return
-
-                                            removeConnection(connectionId)
-
-                                            // if we had 1 connection before, we will have none
-                                            if (connections.length === 1) {
-                                                mmkvStorage.clearAll()
-                                                router.dismissAll()
-                                                router.replace('/login')
-                                                queryClient.clear()
-                                                return
-                                            }
-                                        },
-                                        style: 'destructive',
-                                    },
-                                    {
-                                        text: 'Cancel',
-                                        style: 'cancel',
-                                    },
-                                ]
-                            )
+                            // we can  use the same index because they get displayed in the same order
+                            const connectionId = usersQueries[userPath].data?.id
+                            confirmRemoveConnection(connectionId)
 
                             return
                         }
 
                         if (e.nativeEvent.name === 'Add Connection') {
-                            const featureFn = () => {
-                                router.push('/login')
-                            }
-
-                            if (__DEV__) {
-                                featureFn()
-                                return
-                            }
-
-                            registerPlacement({
-                                placement: 'AddConnection',
-                                feature: featureFn,
-                            }).catch((error) => {
-                                Sentry.captureException(error)
-                                console.error('Error registering AddConnection', error)
-                                Alert.alert('Error', 'Something went wrong, please try again.')
-                            })
+                            handleAddConnection()
                             return
                         }
 
                         if (e.nativeEvent.name === 'Notifications') {
-                            const featureFn = () => {
-                                router.push('/notifications')
-                            }
-
-                            if (__DEV__) {
-                                featureFn()
-                                return
-                            }
-
-                            registerPlacement({
-                                placement: 'OpenNotifications',
-                                feature: featureFn,
-                            }).catch((error) => {
-                                Sentry.captureException(error)
-                                console.error('Error registering OpenNotifications', error)
-                                Alert.alert('Error', 'Something went wrong, please try again.')
-                            })
+                            handleOpenNotifications()
                             return
                         }
 
@@ -392,22 +526,27 @@ export default function HomeScreen() {
                             title: 'Executions',
                             systemIcon: 'globe',
                         },
-                        //! re-add
-                        // {
-                        //     title: 'Icons',
-                        //     systemIcon: 'app.gift',
-                        // },
-                        // {
-                        //     title: 'Feedback',
-                        //     systemIcon: 'message',
-                        // },
-                        // {
-                        //     title: 'Rate',
-                        //     systemIcon: 'star.fill',
-                        // },
                         {
-                            title: 'More Features',
-                            systemIcon: 'star',
+                            title: 'Icons',
+                            systemIcon: 'app.gift',
+                        },
+                        {
+                            title: '',
+                            inlineChildren: true,
+                            actions: [
+                                {
+                                    title: 'Feedback',
+                                    systemIcon: 'message',
+                                },
+                                {
+                                    title: 'Rate',
+                                    systemIcon: 'star.fill',
+                                },
+                                {
+                                    title: 'More Features',
+                                    systemIcon: 'arrow.up.circle',
+                                },
+                            ],
                         },
                     ]}
                     dropdownMenuMode={true}
@@ -511,17 +650,22 @@ export default function HomeScreen() {
         })
     }, [
         navigation,
-        currentUser,
+        hasValidHomeContext,
+        currentConnection?.email,
+        currentConnection?.id,
+        fallbackHeaderActions,
+        connections,
         usersQueries,
-        removeConnection,
         switchConnection,
-        connections.length,
         registerPlacement,
+        confirmRemoveConnection,
+        handleAddConnection,
+        handleOpenNotifications,
         currentProject,
         usersProjectsQuery,
     ])
 
-    if (!currentUser) return null
+    if (HomePlaceholder) return HomePlaceholder
 
     return (
         <>

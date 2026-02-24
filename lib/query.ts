@@ -14,7 +14,7 @@ export const queryClient = new QueryClient({
     },
 })
 
-export async function invalidateCurrentConnection() {
+export function invalidateCurrentConnection() {
     const currentConnection = usePersistedStore.getState().currentConnection
     if (currentConnection) {
         queryClient.removeQueries()

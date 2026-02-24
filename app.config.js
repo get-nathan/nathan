@@ -193,6 +193,8 @@ module.exports = ({ config }) => {
                 {
                     microphonePermission: false,
                     recordAudioAndroid: false,
+                    enableBackgroundPlayback: false,
+                    enableBackgroundRecording: false,
                 },
             ],
             ['expo-camera', { recordAudioAndroid: false }],

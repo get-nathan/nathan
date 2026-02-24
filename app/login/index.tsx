@@ -213,6 +213,14 @@ export default function LoginScreen() {
                 connections: [],
                 currentConnection: null,
             })
+            invalidateCurrentConnection()
+
+            useStore.setState({
+                currentClient: {
+                    browserId: validatedAuth.browserId,
+                    authToken: validatedAuth.n8nAuthValue,
+                },
+            })
 
             addConnection({
                 id: validatedAuth.userId,
@@ -222,17 +230,7 @@ export default function LoginScreen() {
                 currentProjectId: null,
                 isCloud,
             })
-
-            await invalidateCurrentConnection()
-
             switchConnection({ connectionId: validatedAuth.userId })
-
-            useStore.setState({
-                currentClient: {
-                    browserId: validatedAuth.browserId,
-                    authToken: validatedAuth.n8nAuthValue,
-                },
-            })
 
             const projectsRes = await fetchProjects()
 

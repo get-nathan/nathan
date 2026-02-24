@@ -69,3 +69,37 @@ export function useFlashlistProps(placeholder?: React.ReactNode) {
             : undefined,
     }
 }
+
+const HOME_EMPTY_LABEL_DELAY_MS = 1000
+const HOME_EMPTY_LABEL_AVAILABLE_AT = Date.now() + HOME_EMPTY_LABEL_DELAY_MS
+let hasHomeEmptyLabelDelayElapsed = false
+
+export function useElapsedTimeout() {
+    const [canShowHomeEmptyLabel, setCanShowHomeEmptyLabel] = useState(
+        hasHomeEmptyLabelDelayElapsed || Date.now() >= HOME_EMPTY_LABEL_AVAILABLE_AT
+    )
+
+    useEffect(() => {
+        if (hasHomeEmptyLabelDelayElapsed) {
+            return
+        }
+
+        const remainingTime = HOME_EMPTY_LABEL_AVAILABLE_AT - Date.now()
+        if (remainingTime <= 0) {
+            hasHomeEmptyLabelDelayElapsed = true
+            setCanShowHomeEmptyLabel(true)
+            return
+        }
+
+        const timeoutId = setTimeout(() => {
+            hasHomeEmptyLabelDelayElapsed = true
+            setCanShowHomeEmptyLabel(true)
+        }, remainingTime)
+
+        return () => {
+            clearTimeout(timeoutId)
+        }
+    }, [])
+
+    return canShowHomeEmptyLabel
+}

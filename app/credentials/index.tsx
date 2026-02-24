@@ -85,7 +85,7 @@ export default function CredentialsScreen() {
                 >
                     <Ionicons
                         name={isLiquidGlassAvailable() ? 'add-sharp' : 'add-circle'}
-                        size={36}
+                        size={32}
                         color={COLORS.text}
                     />
                 </HeaderTouchableOpacity>

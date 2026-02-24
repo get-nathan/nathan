@@ -81,9 +81,10 @@ async function http(
 
     let response: Response = await attempt(currentClient)
 
-    // If unauthorized, try a single re-auth and retry once
+    // If unauthorized, force a fresh login and retry once
     if (response.status === 401 || response.status === 403) {
         try {
+            useStore.setState({ currentClient: null })
             const refreshed = await ensureClient(currentConnection)
             response = await attempt(refreshed)
         } catch (_e) {
