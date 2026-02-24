@@ -9,6 +9,6 @@
     android:updatePeriodMillis="900000"
     android:description="@string/large_workflows_list_description"
     android:widgetCategory="home_screen"
-    android:configure="package_name.LargeWorkflowsListConfigurationActivity"
+    android:configure="com.n8n.mobile.LargeWorkflowsListConfigurationActivity"
     android:widgetFeatures="reconfigurable"
 />

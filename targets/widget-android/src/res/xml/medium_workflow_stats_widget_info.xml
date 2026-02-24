@@ -9,6 +9,6 @@
     android:updatePeriodMillis="900000"
     android:description="@string/medium_workflow_stats_description"
     android:widgetCategory="home_screen"
-    android:configure="package_name.MediumWorkflowStatsConfigurationActivity"
+    android:configure="com.n8n.mobile.MediumWorkflowStatsConfigurationActivity"
     android:widgetFeatures="reconfigurable"
 />

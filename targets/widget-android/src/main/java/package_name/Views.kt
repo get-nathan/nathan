@@ -1,4 +1,4 @@
-package package_name
+package com.n8n.mobile
 
 import androidx.compose.runtime.Composable
 import androidx.glance.GlanceModifier

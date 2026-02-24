@@ -1,4 +1,4 @@
-package package_name
+package com.n8n.mobile
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography

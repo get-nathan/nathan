@@ -1,4 +1,4 @@
-package package_name
+package com.n8n.mobile
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
