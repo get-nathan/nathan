@@ -3,6 +3,7 @@ import { queryClient } from '@/lib/query'
 import { mmkvStorage } from '@/lib/storage'
 import { COLORS } from '@/theme/colors'
 import { HotUpdater } from '@hot-updater/react-native'
+import { DarkTheme, ThemeProvider } from '@react-navigation/native'
 import * as Sentry from '@sentry/react-native'
 import { createSyncStoragePersister } from '@tanstack/query-sync-storage-persister'
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
@@ -112,167 +113,169 @@ function RootLayout() {
                                 },
                             }}
                         >
-                            <Stack
-                                screenOptions={{
-                                    navigationBarHidden: true,
-                                }}
-                            >
-                                <Stack.Screen
-                                    name="index"
-                                    options={{
-                                        title: '',
-                                        headerShown: false,
-                                        gestureEnabled: false,
-                                        contentStyle: {
-                                            backgroundColor: COLORS.bgApp,
-                                        },
+                            <ThemeProvider value={DarkTheme}>
+                                <Stack
+                                    screenOptions={{
+                                        navigationBarHidden: true,
                                     }}
-                                />
+                                >
+                                    <Stack.Screen
+                                        name="index"
+                                        options={{
+                                            title: '',
+                                            headerShown: false,
+                                            gestureEnabled: false,
+                                            contentStyle: {
+                                                backgroundColor: COLORS.bgApp,
+                                            },
+                                        }}
+                                    />
 
-                                <Stack.Screen
-                                    name="onboard/index"
-                                    options={{
-                                        headerShown: false,
-                                        gestureEnabled: false,
-                                        animation: 'none',
-                                    }}
-                                />
+                                    <Stack.Screen
+                                        name="onboard/index"
+                                        options={{
+                                            headerShown: false,
+                                            gestureEnabled: false,
+                                            animation: 'none',
+                                        }}
+                                    />
 
-                                <Stack.Screen
-                                    name="login/index"
-                                    options={{
-                                        title: 'Login',
-                                        headerShown: false,
-                                        // gestureEnabled: false,
-                                        // animation: 'none',
-                                        presentation: 'modal',
-                                        ...commonContentStyle,
-                                        autoHideHomeIndicator: true,
-                                    }}
-                                />
+                                    <Stack.Screen
+                                        name="login/index"
+                                        options={{
+                                            title: 'Login',
+                                            headerShown: false,
+                                            // gestureEnabled: false,
+                                            // animation: 'none',
+                                            presentation: 'modal',
+                                            ...commonContentStyle,
+                                            autoHideHomeIndicator: true,
+                                        }}
+                                    />
 
-                                <Stack.Screen
-                                    name="home/index"
-                                    options={{
-                                        title: 'Home',
-                                        headerShown: Platform.OS === 'android',
-                                        ...commonHeaderStyle,
-                                        ...commonContentStyle,
-                                        autoHideHomeIndicator: true,
-                                    }}
-                                />
+                                    <Stack.Screen
+                                        name="home/index"
+                                        options={{
+                                            title: 'Home',
+                                            headerShown: Platform.OS === 'android',
+                                            ...commonHeaderStyle,
+                                            ...commonContentStyle,
+                                            autoHideHomeIndicator: true,
+                                        }}
+                                    />
 
-                                <Stack.Screen
-                                    name="notifications/index"
-                                    options={{
-                                        title: 'Notifications',
-                                        headerShown: true,
-                                        ...commonHeaderStyle,
-                                        ...commonContentStyle,
-                                    }}
-                                />
+                                    <Stack.Screen
+                                        name="notifications/index"
+                                        options={{
+                                            title: 'Notifications',
+                                            headerShown: true,
+                                            ...commonHeaderStyle,
+                                            ...commonContentStyle,
+                                        }}
+                                    />
 
-                                <Stack.Screen
-                                    name="workflows/all"
-                                    options={{
-                                        title: 'Workflows',
-                                        ...commonHeaderStyle,
-                                        ...commonContentStyle,
-                                        presentation: 'modal',
-                                    }}
-                                />
+                                    <Stack.Screen
+                                        name="workflows/all"
+                                        options={{
+                                            title: 'Workflows',
+                                            ...commonHeaderStyle,
+                                            ...commonContentStyle,
+                                            presentation: 'modal',
+                                        }}
+                                    />
 
-                                <Stack.Screen
-                                    name="workflows/[workflowId]"
-                                    options={{
-                                        title: 'Workflow',
-                                        headerShown: false,
-                                        animation: 'fade',
-                                        animationDuration: 120,
-                                        animationMatchesGesture: true,
-                                        ...commonContentStyle,
-                                    }}
-                                />
+                                    <Stack.Screen
+                                        name="workflows/[workflowId]"
+                                        options={{
+                                            title: 'Workflow',
+                                            headerShown: false,
+                                            animation: 'fade',
+                                            animationDuration: 120,
+                                            animationMatchesGesture: true,
+                                            ...commonContentStyle,
+                                        }}
+                                    />
 
-                                <Stack.Screen
-                                    name="credentials/index"
-                                    options={{
-                                        title: 'Credentials',
-                                        ...commonHeaderStyle,
-                                        ...commonContentStyle,
-                                        autoHideHomeIndicator: true,
-                                    }}
-                                />
-                                <Stack.Screen
-                                    name="credentials/schemas"
-                                    options={{
-                                        title: 'Select an app',
-                                        ...commonHeaderStyle,
-                                        ...commonContentStyle,
-                                        autoHideHomeIndicator: true,
-                                    }}
-                                />
-                                <Stack.Screen
-                                    name="credentials/add"
-                                    options={{
-                                        title: 'New Credential',
-                                        ...commonHeaderStyle,
-                                        ...commonContentStyle,
-                                        headerLargeTitle: false,
-                                        presentation: 'modal',
-                                    }}
-                                />
-                                <Stack.Screen
-                                    name="credentials/[credentialId]"
-                                    options={{
-                                        title: 'Edit Credential',
-                                        ...commonHeaderStyle,
-                                        ...commonContentStyle,
-                                        headerLargeTitle: false,
-                                        presentation: 'modal',
-                                    }}
-                                />
+                                    <Stack.Screen
+                                        name="credentials/index"
+                                        options={{
+                                            title: 'Credentials',
+                                            ...commonHeaderStyle,
+                                            ...commonContentStyle,
+                                            autoHideHomeIndicator: true,
+                                        }}
+                                    />
+                                    <Stack.Screen
+                                        name="credentials/schemas"
+                                        options={{
+                                            title: 'Select an app',
+                                            ...commonHeaderStyle,
+                                            ...commonContentStyle,
+                                            autoHideHomeIndicator: true,
+                                        }}
+                                    />
+                                    <Stack.Screen
+                                        name="credentials/add"
+                                        options={{
+                                            title: 'New Credential',
+                                            ...commonHeaderStyle,
+                                            ...commonContentStyle,
+                                            headerLargeTitle: false,
+                                            presentation: 'modal',
+                                        }}
+                                    />
+                                    <Stack.Screen
+                                        name="credentials/[credentialId]"
+                                        options={{
+                                            title: 'Edit Credential',
+                                            ...commonHeaderStyle,
+                                            ...commonContentStyle,
+                                            headerLargeTitle: false,
+                                            presentation: 'modal',
+                                        }}
+                                    />
 
-                                <Stack.Screen
-                                    name="executions/all"
-                                    options={{
-                                        title: 'Executions',
-                                        ...commonHeaderStyle,
-                                        ...commonContentStyle,
-                                        autoHideHomeIndicator: true,
-                                    }}
-                                />
-                                <Stack.Screen
-                                    name="executions/[executionId]"
-                                    options={{
-                                        title: 'Execution',
-                                        ...commonHeaderStyle,
-                                        ...commonContentStyle,
-                                        headerLargeTitle: false,
-                                        presentation: 'modal',
-                                    }}
-                                />
+                                    <Stack.Screen
+                                        name="executions/all"
+                                        options={{
+                                            title: 'Executions',
+                                            ...commonHeaderStyle,
+                                            ...commonContentStyle,
+                                            autoHideHomeIndicator: true,
+                                        }}
+                                    />
+                                    <Stack.Screen
+                                        name="executions/[executionId]"
+                                        options={{
+                                            title: 'Execution',
+                                            ...commonHeaderStyle,
+                                            ...commonContentStyle,
+                                            headerLargeTitle: false,
+                                            presentation: 'modal',
+                                        }}
+                                    />
 
-                                <Stack.Screen
-                                    name="refresh/index"
-                                    options={{
-                                        title: '',
-                                        headerShown: false,
-                                        animation: 'fade',
-                                        ...commonContentStyle,
-                                    }}
-                                />
+                                    <Stack.Screen
+                                        name="refresh/index"
+                                        options={{
+                                            title: '',
+                                            headerShown: false,
+                                            animation: 'fade',
+                                            ...commonContentStyle,
+                                        }}
+                                    />
 
-                                <Stack.Screen
-                                    name="icons/index"
-                                    options={{
-                                        title: 'App Icon',
-                                        ...commonHeaderStyle,
-                                        ...commonContentStyle,
-                                        autoHideHomeIndicator: true,
-                                    }}
-                                />
-                            </Stack>
+                                    <Stack.Screen
+                                        name="icons/index"
+                                        options={{
+                                            title: 'App Icon',
+                                            ...commonHeaderStyle,
+                                            ...commonContentStyle,
+                                            autoHideHomeIndicator: true,
+                                        }}
+                                    />
+                                </Stack>
+                            </ThemeProvider>
                         </PersistQueryClientProvider>
                     </WidgetSyncer>
                 </SuperwallProvider>
