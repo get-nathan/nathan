@@ -194,6 +194,8 @@ export interface Credential {
 export interface ExecutionSummary {
     id: string
     workflowId: string
+    // included in execution lists
+    workflowName?: string
     mode: string
     retryOf: string | null
     status: 'canceled' | 'crashed' | 'error' | 'new' | 'running' | 'success' | 'unknown' | 'waiting'

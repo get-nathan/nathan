@@ -31,6 +31,7 @@ export default function ExecutionsAllScreen() {
 
     const Placeholder = useMemo(() => {
         return buildPlaceholder({
+            inList: true,
             isLoading: executionsQuery.isLoading,
             isError: executionsQuery.isError,
             hasData: executions.length > 0,

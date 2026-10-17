@@ -1,5 +1,5 @@
 import Text from '@/components/base/Text'
-import { COLORS } from '@/theme/colors'
+import { COLORS, withAlpha } from '@/theme/colors'
 import type { Ionicons } from '@expo/vector-icons'
 import { TouchableOpacity } from 'react-native'
 import ContextMenu from 'react-native-context-menu-view'
@@ -19,6 +19,7 @@ export default function InfoPickerRow({
     isLight = false,
     borderTop = true,
     borderBottom = true,
+    tint,
 }: {
     label: string
     description?: string
@@ -37,6 +38,8 @@ export default function InfoPickerRow({
     isLight?: boolean
     borderTop?: boolean
     borderBottom?: boolean
+    // colors the chip to flag the current value (e.g. green when a workflow is active)
+    tint?: string
 }) {
     return (
         <InfoRow
@@ -63,8 +66,16 @@ export default function InfoPickerRow({
                             }
                         }}
                     >
-                        <ActionChip isLight={isLight}>
-                            <Text style={{ fontSize: 14 }}>{displayValue}</Text>
+                        <ActionChip isLight={isLight} tint={tint}>
+                            <Text
+                                style={{
+                                    fontSize: 14,
+                                    color: tint ?? COLORS.text,
+                                    fontWeight: tint ? '600' : undefined,
+                                }}
+                            >
+                                {displayValue}
+                            </Text>
                         </ActionChip>
                     </ContextMenu>
                 )
@@ -81,8 +92,9 @@ export default function InfoPickerRow({
 function ActionChip({
     children,
     isLight = false,
+    tint,
     onPress,
-}: { children: React.ReactNode; isLight?: boolean; onPress?: () => void }) {
+}: { children: React.ReactNode; isLight?: boolean; tint?: string; onPress?: () => void }) {
     return (
         <TouchableOpacity
             style={{
@@ -92,9 +104,13 @@ function ActionChip({
                 borderRadius: 16,
                 paddingHorizontal: 12,
                 paddingVertical: 8,
-                backgroundColor: isLight ? COLORS.hr : COLORS.bgLevel2,
+                backgroundColor: tint
+                    ? withAlpha(tint, 0.14)
+                    : isLight
+                      ? COLORS.hr
+                      : COLORS.bgLevel2,
                 borderWidth: 0.8,
-                borderColor: COLORS.info.replace('rgb', 'rgba').replace(')', ', 0.1)'),
+                borderColor: withAlpha(tint ?? COLORS.info, tint ? 0.35 : 0.1),
             }}
             onPress={onPress}
         >

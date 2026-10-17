@@ -348,6 +348,7 @@ export default function WorkflowIndexScreen() {
                             },
                         ]}
                         displayValue={workflow.active ? 'YES' : 'NO'}
+                        tint={workflow.active ? COLORS.success : undefined}
                         onSelect={(value) => {
                             if (value === workflow.active) return
 
@@ -382,6 +383,7 @@ export default function WorkflowIndexScreen() {
                             },
                         ]}
                         displayValue={workflow.isArchived ? 'YES' : 'NO'}
+                        tint={workflow.isArchived ? COLORS.warning : undefined}
                         onSelect={(value) => {
                             if (value === workflow.isArchived) return
 

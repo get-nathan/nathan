@@ -5,7 +5,8 @@ export const EXEUCTION_STATUS_COLORS = {
     crashed: COLORS.danger,
     error: COLORS.danger,
     new: COLORS.info,
-    running: COLORS.success,
+    // blue, so a run in progress doesn't read as a finished success
+    running: COLORS.info,
     success: COLORS.success,
     unknown: COLORS.textMuted,
     waiting: COLORS.warning,

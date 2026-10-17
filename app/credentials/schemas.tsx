@@ -54,6 +54,7 @@ export default function CredentialSchemasScreen() {
 
     const Placeholder = useMemo(() => {
         return buildPlaceholder({
+            inList: true,
             isLoading: credentialSchemaQuery.isLoading,
             hasData: credentialSchemas.length > 0,
             emptyLabel: 'No credential schemas found',

@@ -73,6 +73,7 @@ export default function WorkflowCredentialsScreen() {
 
     const Placeholder = useMemo(() => {
         const emptyWorkflow = buildPlaceholder({
+            inList: true,
             isLoading: workflowQuery.isLoading,
             hasData: !!workflowQuery.data,
             emptyLabel: 'No workflow found',
@@ -85,6 +86,7 @@ export default function WorkflowCredentialsScreen() {
         }
 
         const emptyCredentials = buildPlaceholder({
+            inList: true,
             isLoading: availableCredentialsQuery.isLoading,
             hasData: filteredCredentials.length > 0,
             emptyLabel: 'This workflow does not use any credentials',

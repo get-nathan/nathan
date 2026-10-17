@@ -6,11 +6,11 @@ import WorkflowCard from '@/components/WorkflowCard'
 import { HeaderTouchableOpacity } from '@/components/base/HeaderTouchableOpacity'
 import buildPlaceholder from '@/components/base/Placeholder'
 import RefreshControl from '@/components/base/RefreshControl'
-import { useElapsedTimeout } from '@/lib/hooks'
+import { useElapsedTimeout, usePressScale } from '@/lib/hooks'
 import { queryClient } from '@/lib/query'
 import { mmkvStorage } from '@/lib/storage'
 import { usePersistedStore } from '@/store/persisted'
-import { COLORS } from '@/theme/colors'
+import { COLORS, withAlpha } from '@/theme/colors'
 import { Ionicons } from '@expo/vector-icons'
 import { HeaderButton } from '@react-navigation/elements'
 import Sentry from '@sentry/react-native'
@@ -26,15 +26,17 @@ import ms from 'ms'
 import { useCallback, useEffect, useLayoutEffect, useMemo } from 'react'
 import {
     Alert,
+    type DimensionValue,
     Image,
     Platform,
+    Pressable,
     ScrollView,
     Text,
-    TouchableOpacity,
     View,
     useWindowDimensions,
 } from 'react-native'
 import ContextMenu from 'react-native-context-menu-view'
+import Animated from 'react-native-reanimated'
 
 export default function HomeScreen() {
     const navigation = useNavigation()
@@ -713,42 +715,62 @@ export default function HomeScreen() {
                             <WorkflowCard workflow={workflow} key={workflow.id} />
                         ))}
 
-                        <View
-                            // borderRadius={12}
-                            style={{
-                                width: cardWidth,
-                                height: 180,
-                                backgroundColor: COLORS.bgLevel2,
-                                elevation: 3,
-                                overflow: 'hidden',
-                                borderWidth: 1,
-                                borderColor: COLORS.hr,
-                                borderRadius: 12,
-                            }}
-                        >
-                            <TouchableOpacity
-                                style={{
-                                    flex: 1,
-                                    justifyContent: 'center',
-                                    alignItems: 'center',
-                                    gap: 12,
-                                }}
-                                onPress={() => {
-                                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Rigid)
-                                    router.push('/workflows/all')
-                                }}
-                            >
-                                <Ionicons
-                                    name="arrow-forward-circle-outline"
-                                    size={32}
-                                    color={COLORS.textMuted}
-                                />
-                                <Text style={{ color: COLORS.text }}>View All Workflows</Text>
-                            </TouchableOpacity>
-                        </View>
+                        <ViewAllWorkflowsCard width={cardWidth} />
                     </View>
                 </View>
             </ScrollView>
         </>
+    )
+}
+
+function ViewAllWorkflowsCard({ width }: { width: DimensionValue }) {
+    const { animatedStyle, onPressIn, onPressOut } = usePressScale()
+
+    return (
+        <Animated.View
+            style={[
+                {
+                    width,
+                    height: 180,
+                    overflow: 'hidden',
+                    borderRadius: 14,
+                    borderWidth: 1,
+                    borderColor: withAlpha(COLORS.info, 0.3),
+                    backgroundColor: withAlpha(COLORS.info, 0.08),
+                },
+                animatedStyle,
+            ]}
+        >
+            <Pressable
+                style={{
+                    flex: 1,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    gap: 12,
+                }}
+                onPressIn={onPressIn}
+                onPressOut={onPressOut}
+                onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Rigid)
+                    router.push('/workflows/all')
+                }}
+            >
+                <View
+                    style={{
+                        width: 44,
+                        height: 44,
+                        borderRadius: 22,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: withAlpha(COLORS.info, 0.18),
+                    }}
+                >
+                    <Ionicons name="grid-outline" size={20} color={COLORS.info} />
+                </View>
+                <Text style={{ color: COLORS.infoLighter, fontWeight: '600' }}>
+                    View all workflows
+                </Text>
+            </Pressable>
+        </Animated.View>
     )
 }

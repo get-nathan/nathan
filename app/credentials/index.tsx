@@ -1,4 +1,5 @@
 import { fetchCredentials } from '@/api/queries/credential'
+import CredentialRow from '@/components/CredentialRow'
 import { HeaderTouchableOpacity } from '@/components/base/HeaderTouchableOpacity'
 import buildPlaceholder, { buildErrorLabel } from '@/components/base/Placeholder'
 import RefreshControl from '@/components/base/RefreshControl'
@@ -11,8 +12,8 @@ import { useQuery } from '@tanstack/react-query'
 import { isLiquidGlassAvailable } from 'expo-glass-effect'
 import * as Haptics from 'expo-haptics'
 import { router, useNavigation } from 'expo-router'
-import { useCallback, useLayoutEffect, useMemo, useState } from 'react'
-import { Text, TouchableOpacity, View } from 'react-native'
+import { useLayoutEffect, useMemo, useState } from 'react'
+import { Text, TouchableOpacity } from 'react-native'
 
 export default function CredentialsScreen() {
     const navigation = useNavigation()
@@ -32,11 +33,6 @@ export default function CredentialsScreen() {
         return credentialsQuery.data || []
     }, [credentialsQuery.data])
 
-    const showEditSheet = useCallback(async (credentialId: string) => {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning)
-        router.push(`/credentials/${credentialId}`)
-    }, [])
-
     const filteredCredentials = useMemo(
         () =>
             credentials.filter((credential) =>
@@ -47,6 +43,7 @@ export default function CredentialsScreen() {
 
     const Placeholder = useMemo(() => {
         return buildPlaceholder({
+            inList: true,
             isLoading: credentialsQuery.isLoading,
             hasData: filteredCredentials.length > 0,
             emptyLabel: 'No credentials found',
@@ -115,35 +112,7 @@ export default function CredentialsScreen() {
             overrideProps={overrideProps}
             ListEmptyComponent={Placeholder}
             renderItem={({ item: cred, index: credIndex }) => (
-                <TouchableOpacity
-                    style={{
-                        backgroundColor: credIndex % 2 === 0 ? COLORS.bgLevel1 : undefined,
-                        padding: 16,
-                        flexDirection: 'row',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                    }}
-                    onPress={() => showEditSheet(cred.id)}
-                >
-                    <View style={{ flex: 1 }}>
-                        <Text
-                            style={{
-                                fontSize: 16,
-                                color: COLORS.text,
-                                fontWeight: '600',
-                                marginBottom: 4,
-                            }}
-                        >
-                            {cred.name}
-                        </Text>
-                        <Text style={{ fontSize: 14, color: COLORS.textMuted, marginBottom: 2 }}>
-                            {cred.type}
-                        </Text>
-                    </View>
-                    <View style={{ alignItems: 'flex-end' }}>
-                        <Ionicons name="chevron-forward" color={COLORS.textMuted} size={24} />
-                    </View>
-                </TouchableOpacity>
+                <CredentialRow credential={cred} isLight={credIndex % 2 === 0} />
             )}
             ListFooterComponent={
                 requestedCount === filteredCredentials.length ? (

@@ -1,16 +1,17 @@
 import { fetchExecutions } from '@/api/queries/execution'
-import { EXEUCTION_STATUS_COLORS } from '@/lib/constants'
+import StatusBadge, { StatusDot } from '@/components/base/StatusBadge'
 import { formatDate } from '@/lib/format'
+import { usePressScale } from '@/lib/hooks'
 import type { WorkflowSummary } from '@/lib/types'
 import { useCurrentConnectionId } from '@/store/persisted'
-import { COLORS } from '@/theme/colors'
-import { Entypo } from '@expo/vector-icons'
+import { COLORS, withAlpha } from '@/theme/colors'
 import { useQuery } from '@tanstack/react-query'
 import * as Haptics from 'expo-haptics'
 import { router } from 'expo-router'
 // import SquircleView from 'react-native-fast-squircle';
 import { useMemo } from 'react'
-import { Text, TouchableOpacity, View, useWindowDimensions } from 'react-native'
+import { Pressable, Text, View, useWindowDimensions } from 'react-native'
+import Animated from 'react-native-reanimated'
 
 export default function WorkflowCard({
     workflow,
@@ -18,6 +19,7 @@ export default function WorkflowCard({
 }: { workflow: WorkflowSummary; onPress?: () => void }) {
     const { width: windowWidth } = useWindowDimensions()
     const connectionId = useCurrentConnectionId()
+    const { animatedStyle, onPressIn, onPressOut } = usePressScale()
 
     const lastWorkflowExecutionsQuery = useQuery({
         queryKey: [connectionId, 'workflows', workflow.id, 'executions', 'last'],
@@ -53,112 +55,72 @@ export default function WorkflowCard({
     }, [windowWidth])
 
     return (
-        <View
+        <Animated.View
             key={workflow.id}
-            // borderRadius={12}
-            style={{
-                width: width,
-                height: 180,
-                backgroundColor: COLORS.bgLevel2,
-                elevation: 3,
-                overflow: 'hidden',
-                borderWidth: 1,
-                borderColor: COLORS.hr,
-                borderRadius: 12,
-            }}
+            style={[
+                {
+                    width: width,
+                    height: 180,
+                    backgroundColor: COLORS.bgLevel2,
+                    elevation: 3,
+                    overflow: 'hidden',
+                    borderWidth: 1,
+                    // active workflows get a green edge, so they stand out at a glance
+                    borderColor: workflow.active ? withAlpha(COLORS.success, 0.35) : COLORS.hr,
+                    borderRadius: 14,
+                },
+                animatedStyle,
+            ]}
         >
-            <TouchableOpacity
+            <Pressable
                 style={{
                     flex: 1,
                     padding: 14,
-                    paddingTop: 14,
                     paddingBottom: 12,
-                    // gap: 0,
-                    // backgroundColor: 'red',
+                    gap: 8,
                 }}
+                onPressIn={onPressIn}
+                onPressOut={onPressOut}
                 onPress={() => {
                     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
                     onPress?.()
-                    router.push(`/workflows/${workflow.id}/home/`)
+                    router.push(`/workflows/${workflow.id}/home`)
                 }}
             >
-                <View style={{ flexDirection: 'row' }}>
-                    <Text
-                        numberOfLines={2}
-                        style={{
-                            flex: 1,
-                            color: COLORS.text,
-                            fontSize: 16,
-                            overflow: 'hidden',
-                            height: 47,
-                            lineHeight: 20,
-                            fontWeight: '500',
-                            // backgroundColor: '#ff000005',
-                        }}
-                        ellipsizeMode="tail"
-                    >
-                        {workflow.name}
-                    </Text>
-                </View>
+                <ActiveBadge active={workflow.active} />
 
-                <View
+                <Text
+                    numberOfLines={2}
                     style={{
-                        gap: 12,
-                        flex: 1,
-                        justifyContent: 'space-between',
-                        // backgroundColor: '#ff00ff05',
+                        color: COLORS.text,
+                        fontSize: 16,
+                        lineHeight: 20,
+                        fontWeight: '600',
                     }}
+                    ellipsizeMode="tail"
                 >
-                    <TouchableOpacity
-                        style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 2,
-                            paddingRight: 8,
-                        }}
-                    >
-                        <Entypo
-                            name={workflow.active ? 'check' : 'circle-with-cross'}
-                            size={14.5}
-                            color={workflow.active ? COLORS.successLighter : COLORS.dangerLighter}
-                        />
-                        <Text
-                            style={{
-                                color: COLORS.textMuted2,
-                                fontSize: 12,
-                                fontWeight: 'bold',
-                                textTransform: 'uppercase',
-                            }}
-                        >
-                            {workflow.active ? 'Activated' : 'Deactivated'}
-                        </Text>
-                    </TouchableOpacity>
+                    {workflow.name}
+                </Text>
 
-                    <View
-                        style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            // backgroundColor: 'blue',
-                            paddingRight: 14,
-                        }}
-                    >
-                        <Text
-                            style={{
-                                color: COLORS.textMuted,
-                                fontSize: 12,
-                                lineHeight: 14,
-                            }}
-                            numberOfLines={2}
-                        >
-                            Updated {formatDate(workflow.updatedAt)}
-                        </Text>
-                    </View>
-                </View>
-            </TouchableOpacity>
+                <Text
+                    style={{
+                        marginTop: 'auto',
+                        color: COLORS.textMuted,
+                        fontSize: 12,
+                        lineHeight: 14,
+                    }}
+                    numberOfLines={2}
+                >
+                    Updated {formatDate(workflow.updatedAt)}
+                </Text>
+            </Pressable>
 
             <View style={{ height: 1, backgroundColor: COLORS.hr }} />
 
-            <TouchableOpacity
+            <Pressable
+                disabled={!lastWorkflowExecution}
+                onPressIn={onPressIn}
+                onPressOut={onPressOut}
                 onPress={() => {
                     if (!lastWorkflowExecution) {
                         return
@@ -172,43 +134,49 @@ export default function WorkflowCard({
                     flexDirection: 'row',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    paddingHorizontal: 10,
-                    paddingTop: 6,
-                    paddingBottom: 10,
-                    gap: 2,
+                    gap: 6,
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
                 }}
             >
-                <View style={{ maxWidth: '80%', flexDirection: 'column', gap: 2 }}>
-                    <Text style={{ color: COLORS.text, fontSize: 12 }} numberOfLines={1}>
-                        {lastWorkflowExecution
-                            ? formatDate(lastWorkflowExecution?.createdAt)
-                            : 'No recent executions'}
-                    </Text>
-
-                    <Text
-                        style={{
-                            color: COLORS.textMuted,
-                            fontSize: 12,
-                            fontWeight: 'semibold',
-                        }}
-                    >
-                        {lastWorkflowExecution ? 'Tap to view' : 'Run your workflow'}
-                    </Text>
-                </View>
-
-                {lastWorkflowExecution && (
-                    <View
-                        style={{
-                            width: 12,
-                            height: 12,
-                            borderRadius: 6,
-                            backgroundColor:
-                                EXEUCTION_STATUS_COLORS[lastWorkflowExecution.status] ??
-                                COLORS.textMuted,
-                        }}
-                    />
+                {lastWorkflowExecution ? (
+                    <>
+                        <StatusBadge status={lastWorkflowExecution.status} sm={true} />
+                        <Text
+                            style={{ flexShrink: 1, color: COLORS.textMuted, fontSize: 11 }}
+                            numberOfLines={1}
+                        >
+                            {formatDate(lastWorkflowExecution.createdAt)}
+                        </Text>
+                    </>
+                ) : (
+                    <Text style={{ color: COLORS.textMuted, fontSize: 12 }}>No runs yet</Text>
                 )}
-            </TouchableOpacity>
+            </Pressable>
+        </Animated.View>
+    )
+}
+
+function ActiveBadge({ active }: { active: boolean }) {
+    const color = active ? COLORS.success : COLORS.textMuted
+
+    return (
+        <View
+            style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                alignSelf: 'flex-start',
+                gap: 5,
+                paddingHorizontal: 7,
+                paddingVertical: 2,
+                borderRadius: 999,
+                backgroundColor: withAlpha(color, active ? 0.14 : 0.1),
+            }}
+        >
+            <StatusDot color={color} size={5} />
+            <Text style={{ color, fontSize: 11, fontWeight: '600' }}>
+                {active ? 'Active' : 'Inactive'}
+            </Text>
         </View>
     )
 }

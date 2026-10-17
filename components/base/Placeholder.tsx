@@ -1,8 +1,10 @@
 import ActivityIndicator from '@/components/base/ActivityIndicator'
 import Text from '@/components/base/Text'
 import { COLORS } from '@/theme/colors'
-import { useEffect, useMemo, useState } from 'react'
-import { Platform, View } from 'react-native'
+import { HeaderHeightContext } from '@react-navigation/elements'
+import { type ReactNode, useContext, useEffect, useState } from 'react'
+import { Image, Platform, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 export default function buildPlaceholder({
     isLoading,
@@ -10,23 +12,26 @@ export default function buildPlaceholder({
     hasData,
     emptyLabel,
     errorLabel,
+    inList = false,
 }: {
     isLoading: boolean
     isError: boolean
     hasData: boolean | undefined
     emptyLabel: string | React.ReactNode
     errorLabel: string | React.ReactNode
+    // set when used as a list's ListEmptyComponent
+    inList?: boolean
 }) {
     if (isLoading) {
         return (
-            <PlaceholderRoot>
+            <PlaceholderRoot inList={inList}>
                 <LoadingIndicatorWithHint />
             </PlaceholderRoot>
         )
     }
     if (isError) {
         return (
-            <PlaceholderRoot>
+            <PlaceholderRoot inList={inList}>
                 <Text
                     style={{
                         fontSize: 16,
@@ -44,7 +49,13 @@ export default function buildPlaceholder({
     }
     if (!hasData) {
         return (
-            <PlaceholderRoot>
+            <PlaceholderRoot inList={inList}>
+                <Image
+                    source={require('@/assets/splash-icon.png')}
+                    style={{ width: 88, height: 88, marginBottom: 12 }}
+                    resizeMode="contain"
+                    accessibilityIgnoresInvertColors={true}
+                />
                 <Text
                     style={{
                         fontSize: 16,
@@ -101,17 +112,38 @@ function LoadingIndicatorWithHint() {
     )
 }
 
-function PlaceholderRoot({ children }: { children: React.ReactNode }) {
-    const isAndroid = useMemo(() => Platform.OS === 'android', [])
+function PlaceholderRoot({ children, inList }: { children: ReactNode; inList: boolean }) {
+    const headerHeight = useContext(HeaderHeightContext) ?? 0
+    // inside tabs this includes the tab bar
+    const insets = useSafeAreaInsets()
 
+    if (Platform.OS === 'android') {
+        return (
+            <View
+                style={{
+                    height: '100%',
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    paddingBottom: 150,
+                    paddingTop: 100,
+                }}
+            >
+                {children}
+            </View>
+        )
+    }
+
+    // Center in the part of the screen that isn't covered by the (translucent) header and tab
+    // bar. On its own the placeholder fills the screen under the header; in a list it starts
+    // below the header but is still a full screen tall.
     return (
         <View
             style={{
                 height: '100%',
                 justifyContent: 'center',
                 alignItems: 'center',
-                paddingBottom: 150,
-                paddingTop: isAndroid ? 100 : undefined,
+                paddingTop: inList ? 0 : headerHeight,
+                paddingBottom: inList ? headerHeight + insets.bottom : insets.bottom,
             }}
         >
             {children}

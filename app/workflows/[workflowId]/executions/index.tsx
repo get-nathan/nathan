@@ -48,6 +48,7 @@ export default function WorkflowExecutionsScreen() {
 
     const Placeholder = useMemo(() => {
         const emptyWorkflow = buildPlaceholder({
+            inList: true,
             isLoading: workflowQuery.isLoading,
             hasData: !!workflowQuery.data,
             emptyLabel: 'No workflow found',
@@ -60,6 +61,7 @@ export default function WorkflowExecutionsScreen() {
         }
 
         const emptyCredentials = buildPlaceholder({
+            inList: true,
             isLoading: workflowExecutionsQuery.isLoading,
             hasData: workflowExecutions.length > 0,
             emptyLabel: 'No executions found',
@@ -91,7 +93,11 @@ export default function WorkflowExecutionsScreen() {
             overrideProps={overrideProps}
             ListEmptyComponent={Placeholder}
             renderItem={({ item: execution, index: executionIndex }) => (
-                <ExecutionRow execution={execution} isLight={executionIndex % 2 === 0} />
+                <ExecutionRow
+                    execution={execution}
+                    isLight={executionIndex % 2 === 0}
+                    showWorkflow={false}
+                />
             )}
         />
     )

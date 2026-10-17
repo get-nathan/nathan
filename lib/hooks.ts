@@ -2,6 +2,13 @@ import * as Notifications from 'expo-notifications'
 import { router, useFocusEffect, useGlobalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Platform } from 'react-native'
+import {
+    Easing,
+    useAnimatedStyle,
+    useReducedMotion,
+    useSharedValue,
+    withTiming,
+} from 'react-native-reanimated'
 
 export function useSearchParams<T extends Record<string, string>>() {
     //! `useLocalSearchParams` only works on the initial render (when going to /home)
@@ -102,4 +109,23 @@ export function useElapsedTimeout() {
     }, [])
 
     return canShowHomeEmptyLabel
+}
+
+/** Shrinks a card slightly while it's pressed. Spread the handlers on the Pressable(s) inside. */
+export function usePressScale() {
+    const reduceMotion = useReducedMotion()
+    const scale = useSharedValue(1)
+
+    const onPressIn = useCallback(() => {
+        if (reduceMotion) return
+        scale.value = withTiming(0.96, { duration: 120, easing: Easing.out(Easing.quad) })
+    }, [scale, reduceMotion])
+
+    const onPressOut = useCallback(() => {
+        scale.value = withTiming(1, { duration: 160, easing: Easing.out(Easing.quad) })
+    }, [scale])
+
+    const animatedStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }))
+
+    return { animatedStyle, onPressIn, onPressOut }
 }

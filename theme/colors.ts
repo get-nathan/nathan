@@ -25,3 +25,8 @@ export const COLORS = {
     // Border color
     hr: 'rgb(58, 62, 65)',
 }
+
+/** `COLORS.info` at 40% opacity, etc. Works with the `rgb(r, g, b)` colors above. */
+export function withAlpha(color: string, alpha: number) {
+    return color.replace('rgb(', 'rgba(').replace(')', `, ${alpha})`)
+}

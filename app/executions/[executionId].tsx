@@ -1,18 +1,24 @@
 import { fetchExecution } from '@/api/queries/execution'
+import { formatExecutionDuration } from '@/components/ExecutionRow'
 import InfoRow from '@/components/base/InfoRow'
 import buildPlaceholder from '@/components/base/Placeholder'
 import RefreshControl from '@/components/base/RefreshControl'
+import StatusBadge from '@/components/base/StatusBadge'
 import Text from '@/components/base/Text'
+import { EXEUCTION_STATUS_COLORS } from '@/lib/constants'
 import { formatDate, formatDurationShort } from '@/lib/format'
 import {
     type ExecutionError,
     type INodeExecutionData,
+    type Step,
     buildExecutionSteps,
     getExecutionRunData,
     isExecutionInProgress,
 } from '@/lib/n8n/execution'
+import type { ExecutionDetailed } from '@/lib/types'
 import { useCurrentConnectionId } from '@/store/persisted'
-import { COLORS } from '@/theme/colors'
+import { COLORS, withAlpha } from '@/theme/colors'
+import { Ionicons } from '@expo/vector-icons'
 import { useQuery } from '@tanstack/react-query'
 import { Stack, useLocalSearchParams, useNavigation } from 'expo-router'
 import { parse } from 'flatted'
@@ -119,31 +125,18 @@ export default function ExecutionIndexScreen() {
                 refreshControl={<RefreshControl onRefresh={executionQuery.refetch} />}
                 contentContainerStyle={{ gap: 0, padding: 0 }}
             >
-                <InfoRow label="Execution ID" value={execution.id} />
-                <InfoRow label="Workflow" value={execution.workflowData.name} isLight={true} />
-                <InfoRow label="Status" value={execution.status.toUpperCase()} />
+                <ExecutionSummaryCard execution={execution} />
+
                 <InfoRow
                     label="Finished"
                     value={execution.finished ? 'YES' : 'NO'}
                     isLight={true}
                 />
-                <InfoRow
-                    label="Run Time"
-                    value={
-                        execution.startedAt && execution.stoppedAt
-                            ? formatDurationShort(
-                                  new Date(execution.stoppedAt).getTime() -
-                                      new Date(execution.startedAt).getTime()
-                              )
-                            : isInProgress
-                              ? 'Running…'
-                              : '—'
-                    }
-                />
-                <InfoRow label="Created" value={formatDate(execution.createdAt)} isLight={true} />
+                <InfoRow label="Created" value={formatDate(execution.createdAt)} />
                 <InfoRow
                     label="Started"
                     value={execution.startedAt ? formatDate(execution.startedAt) : '—'}
+                    isLight={true}
                 />
                 <InfoRow
                     label="Stopped"
@@ -154,7 +147,6 @@ export default function ExecutionIndexScreen() {
                               ? 'Running…'
                               : '—'
                     }
-                    isLight={true}
                 />
 
                 {executionError ? (
@@ -188,20 +180,46 @@ export default function ExecutionIndexScreen() {
                                             paddingVertical: 16,
                                             borderRadius: 14,
                                             borderWidth: 1,
-                                            borderColor: step.error ? COLORS.danger : COLORS.hr,
+                                            borderColor: step.error
+                                                ? withAlpha(COLORS.danger, 0.5)
+                                                : COLORS.hr,
+                                            // the node's outcome at a glance
+                                            borderLeftWidth: 3,
+                                            borderLeftColor: getStepColor(step),
                                             backgroundColor: COLORS.bgLevel2,
                                         }}
                                     >
-                                        <Text
+                                        <View
                                             style={{
-                                                fontWeight: '600',
-                                                color: COLORS.text,
+                                                flexDirection: 'row',
+                                                justifyContent: 'space-between',
+                                                alignItems: 'center',
+                                                gap: 12,
                                                 marginBottom: 4,
                                                 paddingHorizontal: 16,
                                             }}
                                         >
-                                            {step.nodeName}
-                                        </Text>
+                                            <Text
+                                                style={{
+                                                    flexShrink: 1,
+                                                    fontWeight: '600',
+                                                    color: COLORS.text,
+                                                }}
+                                            >
+                                                {step.nodeName}
+                                            </Text>
+                                            {typeof step.meta.executionTime === 'number' ? (
+                                                <Text
+                                                    style={{
+                                                        fontSize: 12,
+                                                        color: COLORS.textMuted,
+                                                        fontVariant: ['tabular-nums'],
+                                                    }}
+                                                >
+                                                    {formatDurationShort(step.meta.executionTime)}
+                                                </Text>
+                                            ) : null}
+                                        </View>
                                         {step.error ? (
                                             <InfoRow
                                                 label="Error"
@@ -277,6 +295,92 @@ function ItemsText({ items }: { items: INodeExecutionData[] }) {
                     Showing the first {MAX_ITEMS_SHOWN} of {items.length} items.
                 </Text>
             ) : null}
+        </View>
+    )
+}
+
+function getStepColor(step: Step) {
+    if (step.error || step.meta.executionStatus === 'error') return COLORS.danger
+    if (step.meta.executionStatus === 'success') return COLORS.success
+    return COLORS.hr
+}
+
+// how the execution was started, in n8n's words
+const MODE_LABELS: Record<string, string> = {
+    cli: 'CLI',
+    error: 'Error workflow',
+    integrated: 'Sub-workflow',
+    internal: 'Internal',
+    manual: 'Manual',
+    retry: 'Retry',
+    trigger: 'Trigger',
+    webhook: 'Webhook',
+    evaluation: 'Evaluation',
+}
+
+function ExecutionSummaryCard({ execution }: { execution: ExecutionDetailed }) {
+    const color = EXEUCTION_STATUS_COLORS[execution.status] ?? COLORS.textMuted
+
+    return (
+        <View
+            style={{
+                margin: 16,
+                padding: 16,
+                gap: 12,
+                borderRadius: 16,
+                backgroundColor: withAlpha(color, 0.08),
+                borderWidth: 1,
+                borderColor: withAlpha(color, 0.25),
+            }}
+        >
+            <View
+                style={{
+                    flexDirection: 'row',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                }}
+            >
+                <StatusBadge status={execution.status} />
+                <Text
+                    style={{
+                        fontSize: 13,
+                        color: COLORS.textMuted,
+                        fontVariant: ['tabular-nums'],
+                    }}
+                >
+                    #{execution.id}
+                </Text>
+            </View>
+
+            <Text full={true} style={{ fontSize: 20, fontWeight: '700', color: COLORS.text }}>
+                {execution.workflowData.name}
+            </Text>
+
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 6 }}>
+                <SummaryStat
+                    icon="timer-outline"
+                    text={formatExecutionDuration(execution) ?? '—'}
+                />
+                <SummaryStat
+                    icon="calendar-outline"
+                    text={formatDate(execution.startedAt ?? execution.createdAt)}
+                />
+                <SummaryStat
+                    icon="flash-outline"
+                    text={MODE_LABELS[execution.mode] ?? execution.mode}
+                />
+            </View>
+        </View>
+    )
+}
+
+function SummaryStat({ icon, text }: { icon: keyof typeof Ionicons.glyphMap; text: string }) {
+    return (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+            <Ionicons name={icon} size={14} color={COLORS.textMuted} />
+            <Text style={{ fontSize: 13, color: COLORS.textMuted, fontVariant: ['tabular-nums'] }}>
+                {text}
+            </Text>
         </View>
     )
 }
