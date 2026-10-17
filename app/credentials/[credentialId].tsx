@@ -6,6 +6,7 @@ import {
     updateCredential,
 } from '@/api/queries/credential'
 import CredentialForm, {
+    CredentialFormLayout,
     computeRequiredPropertiesFilled,
     isOAuthCredentialType,
     pruneCredentialData,
@@ -21,16 +22,7 @@ import * as Haptics from 'expo-haptics'
 import { router, useNavigation } from 'expo-router'
 import isEqual from 'lodash/isEqual'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
-import {
-    Alert,
-    Keyboard,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    TouchableWithoutFeedback,
-    View,
-} from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { Alert, Text, TextInput, TouchableOpacity, View } from 'react-native'
 
 // credential data can also come back as an (encrypted) string
 function asCredentialData(data: unknown) {
@@ -174,169 +166,153 @@ export default function EditCredentialScreen() {
     }
 
     return (
-        <SafeAreaView style={{ flex: 1 }}>
-            <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
-                <View
-                    style={{
-                        padding: 24,
-                        paddingTop: 16,
-                        flexDirection: 'column',
-                        justifyContent: 'space-between',
-                        flex: 1,
-                    }}
-                >
-                    <View style={{ flexDirection: 'column', gap: 20, flex: 1 }}>
-                        {isOAuth ? (
-                            <View
-                                style={{
-                                    backgroundColor: COLORS.warning + '20',
-                                    borderLeftWidth: 3,
-                                    borderLeftColor: COLORS.warning,
-                                    paddingHorizontal: 12,
-                                    paddingVertical: 12,
-                                    borderRadius: 4,
-                                }}
-                            >
-                                <Text style={{ color: COLORS.text, fontSize: 14 }}>
-                                    ⚠️ OAuth flows are not supported in the mobile app
-                                </Text>
-                            </View>
-                        ) : null}
+        <CredentialFormLayout
+            footer={
+                <>
+                    <TouchableOpacity
+                        style={{
+                            padding: 16,
+                            paddingHorizontal: 16,
+                            borderRadius: 8,
+                            backgroundColor: COLORS.success,
+                        }}
+                        disabled={editCredentialMutation.isPending || !isValid}
+                        onPress={async () => {
+                            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
 
-                        <View style={{ gap: 8 }}>
-                            <Text style={{ fontSize: 14, color: COLORS.text }}>Name</Text>
-                            <TextInput
-                                value={editableCredential.name}
-                                onChangeText={(name) =>
-                                    setEditableCredential((c: any) => ({ ...c, name }))
-                                }
-                                placeholder="Credential name"
-                                placeholderTextColor={COLORS.textMuted}
-                                autoCorrect={false}
-                                maxLength={128}
-                                style={{
-                                    borderRadius: 8,
-                                    paddingHorizontal: 12,
-                                    paddingVertical: 12,
-                                    backgroundColor: COLORS.bgLevel2,
-                                    color: COLORS.text,
-                                }}
-                            />
-                            <Text style={{ fontSize: 12, color: COLORS.textMuted }}>
-                                Between 3 and 128 characters.
-                            </Text>
-                        </View>
+                            const name = editableCredential.name.trim()
+                            const nextData = asCredentialData(editableCredential.data)
 
-                        {schemaQuery.data ? (
-                            <CredentialForm
-                                typeName={editableCredential.type}
-                                definitions={schemaQuery.data}
-                                value={asCredentialData(editableCredential.data)}
-                                onChange={(next) =>
-                                    setEditableCredential((c: any) => ({ ...c, data: next }))
-                                }
-                            />
-                        ) : null}
-                    </View>
-
-                    <View style={{ flexDirection: 'column', gap: 10 }}>
-                        <TouchableOpacity
-                            style={{
-                                padding: 16,
-                                paddingHorizontal: 16,
-                                borderRadius: 8,
-                                backgroundColor: COLORS.success,
-                            }}
-                            disabled={editCredentialMutation.isPending || !isValid}
-                            onPress={async () => {
-                                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
-
-                                const name = editableCredential.name.trim()
-                                const nextData = asCredentialData(editableCredential.data)
-
-                                if (!schemaQuery.data) {
-                                    editCredentialMutation.mutate({
-                                        credentialId,
-                                        name,
-                                        type: editableCredential.type,
-                                        data: nextData,
-                                    })
-                                    return
-                                }
-
-                                // Prune credential data like the web editor does, keeping the
-                                // redacted secrets so n8n restores them instead of deleting them
-                                const prune = (data: Record<string, unknown>) =>
-                                    pruneCredentialData(
-                                        schemaQuery.data,
-                                        editableCredential.type,
-                                        data,
-                                        { keepRedacted: true }
-                                    )
-                                const prunedData = prune(nextData)
-
-                                // compare against the server data the form started from
-                                // (defaults filled in), both pruned the same way
-                                const prevPrunedData = prune(
-                                    applyDefaults(
-                                        schemaQuery.data as any,
-                                        editableCredential.type,
-                                        asCredentialData(credentialQuery.data?.data)
-                                    )
-                                )
-                                if (
-                                    name === credentialQuery.data?.name &&
-                                    isEqual(prevPrunedData, prunedData)
-                                ) {
-                                    router.back()
-                                    return
-                                }
-
+                            if (!schemaQuery.data) {
                                 editCredentialMutation.mutate({
                                     credentialId,
                                     name,
                                     type: editableCredential.type,
-                                    data: prunedData,
+                                    data: nextData,
                                 })
+                                return
+                            }
+
+                            // Prune credential data like the web editor does, keeping the
+                            // redacted secrets so n8n restores them instead of deleting them
+                            const prune = (data: Record<string, unknown>) =>
+                                pruneCredentialData(
+                                    schemaQuery.data,
+                                    editableCredential.type,
+                                    data,
+                                    { keepRedacted: true }
+                                )
+                            const prunedData = prune(nextData)
+
+                            // compare against the server data the form started from
+                            // (defaults filled in), both pruned the same way
+                            const prevPrunedData = prune(
+                                applyDefaults(
+                                    schemaQuery.data as any,
+                                    editableCredential.type,
+                                    asCredentialData(credentialQuery.data?.data)
+                                )
+                            )
+                            if (
+                                name === credentialQuery.data?.name &&
+                                isEqual(prevPrunedData, prunedData)
+                            ) {
+                                router.back()
+                                return
+                            }
+
+                            editCredentialMutation.mutate({
+                                credentialId,
+                                name,
+                                type: editableCredential.type,
+                                data: prunedData,
+                            })
+                        }}
+                    >
+                        <Text
+                            style={{
+                                color: COLORS.text,
+                                textAlign: 'center',
+                                fontSize: 16,
+                                fontWeight: '600',
+                                textTransform: 'uppercase',
                             }}
                         >
-                            <Text
-                                style={{
-                                    color: COLORS.text,
-                                    textAlign: 'center',
-                                    fontSize: 16,
-                                    fontWeight: '600',
-                                    textTransform: 'uppercase',
-                                }}
-                            >
-                                {editCredentialMutation.isPending
-                                    ? 'Saving...'
-                                    : isValid
-                                      ? 'Save'
-                                      : isNameValid
-                                        ? 'Fill required fields'
-                                        : 'Enter a name'}
-                            </Text>
-                        </TouchableOpacity>
+                            {editCredentialMutation.isPending
+                                ? 'Saving...'
+                                : isValid
+                                  ? 'Save'
+                                  : isNameValid
+                                    ? 'Fill required fields'
+                                    : 'Enter a name'}
+                        </Text>
+                    </TouchableOpacity>
 
-                        <TouchableOpacity
-                            disabled={deleteCredentialMutation.isPending}
-                            onPress={() => showDeletePrompt()}
+                    <TouchableOpacity
+                        disabled={deleteCredentialMutation.isPending}
+                        onPress={() => showDeletePrompt()}
+                    >
+                        <Text
+                            style={{
+                                color: COLORS.danger,
+                                textAlign: 'center',
+                                fontSize: 14,
+                                fontWeight: '600',
+                            }}
                         >
-                            <Text
-                                style={{
-                                    color: COLORS.danger,
-                                    textAlign: 'center',
-                                    fontSize: 14,
-                                    fontWeight: '600',
-                                }}
-                            >
-                                {deleteCredentialMutation.isPending ? 'Deleting...' : 'Delete'}
-                            </Text>
-                        </TouchableOpacity>
-                    </View>
+                            {deleteCredentialMutation.isPending ? 'Deleting...' : 'Delete'}
+                        </Text>
+                    </TouchableOpacity>
+                </>
+            }
+        >
+            {isOAuth ? (
+                <View
+                    style={{
+                        backgroundColor: COLORS.warning + '20',
+                        borderLeftWidth: 3,
+                        borderLeftColor: COLORS.warning,
+                        paddingHorizontal: 12,
+                        paddingVertical: 12,
+                        borderRadius: 4,
+                    }}
+                >
+                    <Text style={{ color: COLORS.text, fontSize: 14 }}>
+                        ⚠️ OAuth flows are not supported in the mobile app
+                    </Text>
                 </View>
-            </TouchableWithoutFeedback>
-        </SafeAreaView>
+            ) : null}
+
+            <View style={{ gap: 8 }}>
+                <Text style={{ fontSize: 14, color: COLORS.text }}>Name</Text>
+                <TextInput
+                    value={editableCredential.name}
+                    onChangeText={(name) => setEditableCredential((c: any) => ({ ...c, name }))}
+                    placeholder="Credential name"
+                    placeholderTextColor={COLORS.textMuted}
+                    autoCorrect={false}
+                    maxLength={128}
+                    style={{
+                        borderRadius: 8,
+                        paddingHorizontal: 12,
+                        paddingVertical: 12,
+                        backgroundColor: COLORS.bgLevel2,
+                        color: COLORS.text,
+                    }}
+                />
+                <Text style={{ fontSize: 12, color: COLORS.textMuted }}>
+                    Between 3 and 128 characters.
+                </Text>
+            </View>
+
+            {schemaQuery.data ? (
+                <CredentialForm
+                    typeName={editableCredential.type}
+                    definitions={schemaQuery.data}
+                    value={asCredentialData(editableCredential.data)}
+                    onChange={(next) => setEditableCredential((c: any) => ({ ...c, data: next }))}
+                />
+            ) : null}
+        </CredentialFormLayout>
     )
 }

@@ -1,6 +1,7 @@
 import { createCredential } from '@/api/mutations/credential'
 import { fetchCredentialSchema, invalidateCredentialLists } from '@/api/queries/credential'
 import CredentialForm, {
+    CredentialFormLayout,
     computeRequiredPropertiesFilled,
     isOAuthCredentialType,
     pruneCredentialData,
@@ -14,9 +15,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import * as Haptics from 'expo-haptics'
 import { router, useNavigation } from 'expo-router'
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
-import { Text, TextInput, TouchableOpacity } from 'react-native'
-import { Keyboard, TouchableWithoutFeedback, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { Text, TextInput, TouchableOpacity, View } from 'react-native'
 
 export default function AddCredentialScreen() {
     const { schema } = useSearchParams<{ schema: string; workflowId: string }>()
@@ -94,96 +93,84 @@ export default function AddCredentialScreen() {
     if (Placeholder) return Placeholder
 
     return (
-        <SafeAreaView style={{ flex: 1 }}>
-            <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
-                <View
+        <CredentialFormLayout
+            footer={
+                <TouchableOpacity
                     style={{
-                        padding: 24,
-                        paddingTop: 16,
-                        flexDirection: 'column',
-                        justifyContent: 'space-between',
-                        flex: 1,
+                        padding: 16,
+                        paddingHorizontal: 16,
+                        borderRadius: 8,
+                        backgroundColor: COLORS.success,
+                    }}
+                    disabled={createMutation.isPending || !isValid}
+                    onPress={async () => {
+                        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+                        createMutation.mutate()
                     }}
                 >
-                    <View style={{ flexDirection: 'column', gap: 16, flex: 1 }}>
-                        {isOAuth ? (
-                            <View
-                                style={{
-                                    backgroundColor: COLORS.warning + '20',
-                                    borderLeftWidth: 3,
-                                    borderLeftColor: COLORS.warning,
-                                    paddingHorizontal: 12,
-                                    paddingVertical: 12,
-                                    borderRadius: 4,
-                                }}
-                            >
-                                <Text style={{ color: COLORS.text, fontSize: 14 }}>
-                                    ⚠️ OAuth flows are not supported in the mobile app
-                                </Text>
-                            </View>
-                        ) : null}
-
-                        <View style={{ gap: 8 }}>
-                            <Text style={{ fontSize: 14, color: COLORS.text }}>Name</Text>
-                            <TextInput
-                                value={name}
-                                onChangeText={setName}
-                                placeholder="Credential name"
-                                placeholderTextColor={COLORS.textMuted}
-                                autoCorrect={false}
-                                maxLength={128}
-                                style={{
-                                    borderRadius: 8,
-                                    paddingHorizontal: 12,
-                                    paddingVertical: 12,
-                                    backgroundColor: COLORS.bgLevel2,
-                                    color: COLORS.text,
-                                }}
-                            />
-                            <Text style={{ fontSize: 12, color: COLORS.textMuted }}>
-                                Between 3 and 128 characters.
-                            </Text>
-                        </View>
-
-                        <CredentialForm
-                            typeName={schema!}
-                            definitions={schemaQuery.data!}
-                            value={data}
-                            onChange={setData}
-                        />
-                    </View>
-
-                    <TouchableOpacity
+                    <Text
                         style={{
-                            padding: 16,
-                            paddingHorizontal: 16,
-                            borderRadius: 8,
-                            backgroundColor: COLORS.success,
-                        }}
-                        disabled={createMutation.isPending || !isValid}
-                        onPress={async () => {
-                            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
-                            createMutation.mutate()
+                            color: COLORS.text,
+                            textAlign: 'center',
+                            fontSize: 16,
+                            fontWeight: '600',
+                            textTransform: 'uppercase',
                         }}
                     >
-                        <Text
-                            style={{
-                                color: COLORS.text,
-                                textAlign: 'center',
-                                fontSize: 16,
-                                fontWeight: '600',
-                                textTransform: 'uppercase',
-                            }}
-                        >
-                            {createMutation.isPending
-                                ? 'Creating...'
-                                : isValid
-                                  ? 'Create'
-                                  : 'Fill required fields'}
-                        </Text>
-                    </TouchableOpacity>
+                        {createMutation.isPending
+                            ? 'Creating...'
+                            : isValid
+                              ? 'Create'
+                              : 'Fill required fields'}
+                    </Text>
+                </TouchableOpacity>
+            }
+        >
+            {isOAuth ? (
+                <View
+                    style={{
+                        backgroundColor: COLORS.warning + '20',
+                        borderLeftWidth: 3,
+                        borderLeftColor: COLORS.warning,
+                        paddingHorizontal: 12,
+                        paddingVertical: 12,
+                        borderRadius: 4,
+                    }}
+                >
+                    <Text style={{ color: COLORS.text, fontSize: 14 }}>
+                        ⚠️ OAuth flows are not supported in the mobile app
+                    </Text>
                 </View>
-            </TouchableWithoutFeedback>
-        </SafeAreaView>
+            ) : null}
+
+            <View style={{ gap: 8 }}>
+                <Text style={{ fontSize: 14, color: COLORS.text }}>Name</Text>
+                <TextInput
+                    value={name}
+                    onChangeText={setName}
+                    placeholder="Credential name"
+                    placeholderTextColor={COLORS.textMuted}
+                    autoCorrect={false}
+                    maxLength={128}
+                    style={{
+                        borderRadius: 8,
+                        paddingHorizontal: 12,
+                        paddingVertical: 12,
+                        backgroundColor: COLORS.bgLevel2,
+                        color: COLORS.text,
+                    }}
+                />
+                <Text style={{ fontSize: 12, color: COLORS.textMuted }}>
+                    Between 3 and 128 characters.
+                </Text>
+            </View>
+
+            <CredentialForm
+                typeName={schema!}
+                definitions={schemaQuery.data!}
+                value={data}
+                onChange={setData}
+            />
+        </CredentialFormLayout>
     )
 }

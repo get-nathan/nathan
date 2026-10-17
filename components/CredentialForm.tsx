@@ -1,9 +1,49 @@
 import Text from '@/components/base/Text'
 import type { CredentialDefinition, CredentialProperty } from '@/lib/types'
 import { COLORS } from '@/theme/colors'
-import { useCallback, useMemo } from 'react'
+import { Ionicons } from '@expo/vector-icons'
+import { type ReactNode, useCallback, useMemo, useState } from 'react'
 import { Switch, TextInput, TouchableOpacity, View } from 'react-native'
 import ContextMenu from 'react-native-context-menu-view'
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+
+/**
+ * Layout for the credential screens: the form scrolls, clears the header (transparent on iOS)
+ * and keeps the focused field above the keyboard, while the actions stay pinned below it.
+ */
+export function CredentialFormLayout({
+    children,
+    footer,
+}: { children: ReactNode; footer: ReactNode }) {
+    const insets = useSafeAreaInsets()
+
+    return (
+        <View style={{ flex: 1 }}>
+            <KeyboardAwareScrollView
+                style={{ flex: 1 }}
+                contentInsetAdjustmentBehavior="automatic"
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="interactive"
+                bottomOffset={24}
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{ padding: 24, paddingTop: 16, gap: 20 }}
+            >
+                {children}
+            </KeyboardAwareScrollView>
+            <View
+                style={{
+                    gap: 10,
+                    paddingHorizontal: 24,
+                    paddingTop: 12,
+                    paddingBottom: insets.bottom + 12,
+                }}
+            >
+                {footer}
+            </View>
+        </View>
+    )
+}
 
 type Props = {
     typeName: string
@@ -83,12 +123,92 @@ function FieldRow({
         <View style={{ gap: 8 }}>
             <Text style={{ fontSize: 14, color: COLORS.text }}>{label}</Text>
             {prop.description ? (
-                <Text style={{ fontSize: 12, color: COLORS.textMuted }}>{prop.description}</Text>
+                <Text full={true} style={{ fontSize: 12, color: COLORS.textMuted }}>
+                    {prop.description}
+                </Text>
             ) : null}
-            <View>{renderInput(prop, value, onChange)}</View>
+            <View>
+                {isSecretProperty(prop) ? (
+                    <SecretInput prop={prop} value={value} onChange={onChange} />
+                ) : (
+                    renderInput(prop, value, onChange)
+                )}
+            </View>
             {prop.hint ? (
-                <Text style={{ fontSize: 12, color: COLORS.textMuted }}>{prop.hint}</Text>
+                <Text full={true} style={{ fontSize: 12, color: COLORS.textMuted }}>
+                    {prop.hint}
+                </Text>
             ) : null}
+        </View>
+    )
+}
+
+function isSecretProperty(prop: CredentialProperty) {
+    return prop.type === 'string' && !!(prop.typeOptions as { password?: boolean })?.password
+}
+
+/**
+ * A secret field (`typeOptions.password`) with a button to show what's typed.
+ *
+ * n8n never sends saved secrets to the app, only a redacted placeholder, so there's nothing to
+ * reveal for them: the field shows empty with a hint, typing replaces the secret, and clearing the
+ * field brings the placeholder back so the saved secret is kept rather than deleted.
+ */
+function SecretInput({
+    prop,
+    value,
+    onChange,
+}: {
+    prop: CredentialProperty
+    value: unknown
+    onChange: (v: unknown) => void
+}) {
+    const [isRevealed, setIsRevealed] = useState(false)
+    const [savedValue] = useState(() => (isRedactedValue(value) ? (value as string) : null))
+
+    const isShowingSaved = isRedactedValue(value)
+    // the empty-value placeholder stands for a secret that was saved empty
+    const hasSavedSecret = !!savedValue?.startsWith('__n8n_BLANK_VALUE_')
+    const label = prop.displayName || prop.name
+
+    return (
+        <View style={{ justifyContent: 'center' }}>
+            <TextInput
+                value={isShowingSaved ? '' : ((value as string) ?? '')}
+                onChangeText={(t) => onChange(t === '' && savedValue ? savedValue : t)}
+                placeholder={
+                    isShowingSaved && hasSavedSecret
+                        ? 'Saved, type to replace'
+                        : (prop.placeholder as string) || ''
+                }
+                secureTextEntry={!isRevealed}
+                placeholderTextColor={COLORS.textMuted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                spellCheck={false}
+                style={{
+                    borderRadius: 8,
+                    paddingVertical: 12,
+                    paddingLeft: 12,
+                    // room for the reveal button
+                    paddingRight: 48,
+                    backgroundColor: COLORS.bgLevel2,
+                    color: COLORS.text,
+                }}
+            />
+            <TouchableOpacity
+                onPress={() => setIsRevealed((revealed) => !revealed)}
+                accessibilityRole="button"
+                accessibilityLabel={isRevealed ? `Hide ${label}` : `Show ${label}`}
+                hitSlop={8}
+                style={{ position: 'absolute', right: 14 }}
+            >
+                <Ionicons
+                    name={isRevealed ? 'eye-off-outline' : 'eye-outline'}
+                    size={20}
+                    color={COLORS.textMuted}
+                />
+            </TouchableOpacity>
         </View>
     )
 }
@@ -96,13 +216,11 @@ function FieldRow({
 function renderInput(prop: CredentialProperty, value: unknown, onChange: (v: unknown) => void) {
     switch (prop.type) {
         case 'string': {
-            const isPassword = !!(prop.typeOptions && (prop.typeOptions as any).password)
             return (
                 <TextInput
                     value={(value as string) ?? ''}
                     onChangeText={(t) => onChange(t)}
                     placeholder={(prop.placeholder as string) || ''}
-                    secureTextEntry={isPassword}
                     placeholderTextColor={COLORS.textMuted}
                     // values are hosts, usernames and keys; iOS would capitalize and "fix" them
                     autoCapitalize="none"
