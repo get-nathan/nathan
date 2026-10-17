@@ -104,6 +104,9 @@ function renderInput(prop: CredentialProperty, value: unknown, onChange: (v: unk
                     placeholder={(prop.placeholder as string) || ''}
                     secureTextEntry={isPassword}
                     placeholderTextColor={COLORS.textMuted}
+                    // values are hosts, usernames and keys; iOS would capitalize and "fix" them
+                    autoCapitalize="none"
+                    autoCorrect={false}
                     style={{
                         borderRadius: 8,
                         paddingHorizontal: 12,
@@ -126,6 +129,8 @@ function renderInput(prop: CredentialProperty, value: unknown, onChange: (v: unk
                     onChangeText={(t) => onChange(t)}
                     placeholder={(prop.placeholder as string) || ''}
                     placeholderTextColor={COLORS.textMuted}
+                    autoCapitalize="none"
+                    autoCorrect={false}
                     multiline={true}
                     style={{
                         borderRadius: 8,
@@ -263,6 +268,8 @@ function renderInput(prop: CredentialProperty, value: unknown, onChange: (v: unk
                     onChangeText={(t) => onChange(t)}
                     placeholder={(prop.placeholder as string) || ''}
                     placeholderTextColor={COLORS.textMuted}
+                    autoCapitalize="none"
+                    autoCorrect={false}
                     style={{
                         borderRadius: 8,
                         paddingHorizontal: 12,

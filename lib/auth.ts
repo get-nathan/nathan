@@ -1,8 +1,9 @@
 import Alert from '@blazejkustra/react-native-alert'
 import pRetry from 'p-retry'
 
-// Transient statuses worth retrying; definitive errors (401, 404) are not.
-const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504])
+// Transient statuses worth retrying; definitive errors (401, 404) are not. 429 isn't either:
+// n8n rate-limits logins (5 per window) and quick retries only use up the remaining attempts.
+const RETRYABLE_STATUSES = new Set([408, 500, 502, 503, 504])
 
 class RetryableStatusError extends Error {
     readonly response: Response
@@ -114,8 +115,20 @@ export async function login(url: string, email: string, password: string, mfaCod
     }
 }
 
+function rateLimitMessage(res: Response) {
+    const retryAfter = Number(res.headers.get('retry-after'))
+    return retryAfter > 0
+        ? `Too many login attempts, please try again in ${retryAfter} seconds.`
+        : 'Too many login attempts, please try again in a minute.'
+}
+
 // Parses the /rest/login response, throwing a readable error for anything but a login
 async function readLoginResponse(res: Response, withMfaCode: boolean) {
+    // checked before the content type, since n8n answers rate-limited logins with plain text
+    if (res.status === 429) {
+        throw new Error(rateLimitMessage(res))
+    }
+
     // a wrong URL usually answers with an HTML page
     if (!isJsonResponse(res)) {
         throw new Error(

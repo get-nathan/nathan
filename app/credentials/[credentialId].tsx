@@ -212,6 +212,7 @@ export default function EditCredentialScreen() {
                                 }
                                 placeholder="Credential name"
                                 placeholderTextColor={COLORS.textMuted}
+                                autoCorrect={false}
                                 maxLength={128}
                                 style={{
                                     borderRadius: 8,

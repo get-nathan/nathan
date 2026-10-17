@@ -130,6 +130,7 @@ export default function AddCredentialScreen() {
                                 onChangeText={setName}
                                 placeholder="Credential name"
                                 placeholderTextColor={COLORS.textMuted}
+                                autoCorrect={false}
                                 maxLength={128}
                                 style={{
                                     borderRadius: 8,

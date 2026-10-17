@@ -13,8 +13,9 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { Alert, ScrollView, View } from 'react-native'
 
-// the web editor stores 'DEFAULT' for "use the instance default"; we store nothing instead,
-// and treat both as the default when reading
+// 'DEFAULT' means "use the instance default". It has to be sent rather than omitted: newer n8n
+// merges settings on update (an omitted key keeps its value) and drops the key when it sees
+// 'DEFAULT', while older n8n stores it as is, so it's also read back as the default.
 const DEFAULT_VALUE = 'DEFAULT'
 
 function isDefault(value: unknown) {
@@ -84,11 +85,8 @@ export default function SettingsIndexScreen() {
     // pickers are disabled while saving, so quick changes don't overwrite each other
     const isSaving = updateWorkflowSettingsMutation.isPending
 
-    // "Default" removes the setting; JSON drops undefined keys
     const updateSetting = (key: string, value: unknown) => {
-        updateWorkflowSettingsMutation.mutate({
-            [key]: value === DEFAULT_VALUE ? undefined : value,
-        })
+        updateWorkflowSettingsMutation.mutate({ [key]: value })
     }
 
     const workflow = useMemo(() => {
