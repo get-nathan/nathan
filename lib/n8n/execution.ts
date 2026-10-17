@@ -6,11 +6,20 @@ export type INodeExecutionData = {
     [key: string]: unknown
 }
 
+// Serialized node or workflow error, as stored in the execution data
+export type ExecutionError = {
+    message?: string
+    description?: string | null
+    name?: string
+    node?: { name?: string }
+}
+
 export type ITaskData = {
     executionIndex?: number
     startTime?: number
     executionTime?: number
     executionStatus?: string
+    error?: ExecutionError
     data?: {
         main?: Array<INodeExecutionData[] | null | undefined>
         [key: string]: any
@@ -25,7 +34,7 @@ export type ITaskData = {
 export type IRunData = Record<string, ITaskData[]>
 export type IPinData = Record<string, { main?: Array<INodeExecutionData[] | null | undefined> }>
 
-export type ExecutionRunData = { runData: IRunData; pinData?: IPinData }
+export type ExecutionRunData = { runData: IRunData; pinData?: IPinData; error?: ExecutionError }
 
 export function getExecutionRunData(execution: unknown): ExecutionRunData | null {
     const container = (execution as any) ?? {}
@@ -34,7 +43,15 @@ export function getExecutionRunData(execution: unknown): ExecutionRunData | null
     const runData: IRunData | undefined = (res1 as any).runData
     if (!runData || typeof runData !== 'object') return null
     const pinData: IPinData | undefined = (res1 as any).pinData
-    return { runData, pinData }
+    const error: ExecutionError | undefined = (res1 as any).error
+    return { runData, pinData, error }
+}
+
+// Statuses an execution can still move on from
+export const IN_PROGRESS_EXECUTION_STATUSES = ['new', 'running', 'waiting']
+
+export function isExecutionInProgress(status?: string) {
+    return !!status && IN_PROGRESS_EXECUTION_STATUSES.includes(status)
 }
 
 export function getLastTask(tasks: ITaskData[] | undefined | null): ITaskData | undefined {
@@ -109,6 +126,7 @@ export type Step = {
         executionTime?: number
         executionStatus?: string
     }
+    error?: ExecutionError
 }
 
 export function buildExecutionSteps(runData: IRunData, pinData?: IPinData): Step[] {
@@ -123,7 +141,7 @@ export function buildExecutionSteps(runData: IRunData, pinData?: IPinData): Step
             executionTime: (lastTask as any)?.executionTime,
             executionStatus: (lastTask as any)?.executionStatus,
         }
-        steps.push({ nodeName, input, output, meta })
+        steps.push({ nodeName, input, output, meta, error: lastTask?.error })
     }
     return steps
 }

@@ -1,8 +1,8 @@
-import client from '@/lib/n8n/client'
+import client, { type ConnectionTarget } from '@/lib/n8n/client'
 import type { Project, ProjectDetailed } from '@/lib/types'
 
-export async function fetchProjects({ connectionId }: { connectionId?: string } = {}) {
-    return await client.get<Project[]>('/rest/projects/my-projects', undefined, connectionId)
+export async function fetchProjects({ connection }: { connection?: ConnectionTarget } = {}) {
+    return await client.get<Project[]>('/rest/projects/my-projects', undefined, connection)
 }
 
 // export async function fetchProject(name: string) {
@@ -12,10 +12,10 @@ export async function fetchProjects({ connectionId }: { connectionId?: string } 
 
 export async function fetchProject(
     idOrName: string,
-    { connectionId }: { connectionId?: string } = {}
+    { connection }: { connection?: ConnectionTarget } = {}
 ) {
     const path = `/rest/projects/${encodeURIComponent(idOrName)}`
-    return await client.get<ProjectDetailed>(path, undefined, connectionId)
+    return await client.get<ProjectDetailed>(path, undefined, connection)
 }
 
 export async function fetchProjectsCount() {

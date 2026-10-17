@@ -6,7 +6,7 @@ import { Entypo, Ionicons } from '@expo/vector-icons'
 import Clipboard from '@react-native-clipboard/clipboard'
 import { useMutation } from '@tanstack/react-query'
 import * as Notifications from 'expo-notifications'
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { Alert, Linking, Platform, ScrollView, TouchableOpacity, View } from 'react-native'
 
 export default function NotificationsScreen() {
@@ -51,46 +51,58 @@ export default function NotificationsScreen() {
         }, 2000)
     }, [webhookUrl])
 
+    // covers the permission prompt and push token too, not only the webhook request
+    const [isEnabling, setIsEnabling] = useState(false)
+    const isEnablingRef = useRef(false)
+
     const enableWebhook = useCallback(async () => {
-        const { status: currentStatus } = await Notifications.getPermissionsAsync().catch(() => {
-            return { status: undefined }
-        })
+        if (isEnablingRef.current) return
+        isEnablingRef.current = true
+        setIsEnabling(true)
 
-        if (!currentStatus) return
+        try {
+            const { status: currentStatus } = await Notifications.getPermissionsAsync()
 
-        if (currentStatus !== Notifications.PermissionStatus.GRANTED) {
-            const { status } = await Notifications.requestPermissionsAsync().catch(() => {
-                return { status: undefined }
-            })
+            if (currentStatus !== Notifications.PermissionStatus.GRANTED) {
+                const { status } = await Notifications.requestPermissionsAsync()
 
-            if (!status) return
+                if (status !== Notifications.PermissionStatus.GRANTED) {
+                    Alert.alert('Error', 'You have denied push notifications permission.')
+                    return
+                }
+            }
 
-            if (status !== Notifications.PermissionStatus.GRANTED) {
-                Alert.alert('Error', 'You have denied push notifications permission.')
+            let pushToken: string
+            try {
+                pushToken = (await Notifications.getDevicePushTokenAsync()).data
+            } catch {
+                Alert.alert('Push notifications could not be enabled', 'Please try again later')
                 return
             }
-        }
 
-        await Notifications.getDevicePushTokenAsync().then(
-            async (token) => {
-                const webhookVerification = await createWebhookMutation
-                    .mutateAsync(token.data)
-                    .catch(() => {
-                        return null
-                    })
-
-                if (!webhookVerification) {
-                    throw new Error('Failed to create webhook')
-                }
-
-                usePersistedStore.setState({
-                    webhookUrl: `${process.env.EXPO_PUBLIC_WEBHOOK_URL}/webhook?v=${webhookVerification}`,
-                })
-            },
-            () => {
-                Alert.alert('Push notifications could not be enabled', 'Please try again later')
+            let webhookVerification: string
+            try {
+                webhookVerification = await createWebhookMutation.mutateAsync(pushToken)
+            } catch {
+                Alert.alert(
+                    'Could not create your notifications URL',
+                    'Please check your internet connection and try again.'
+                )
+                return
             }
-        )
+
+            usePersistedStore.setState({
+                webhookUrl: `${process.env.EXPO_PUBLIC_WEBHOOK_URL}/webhook?v=${webhookVerification}`,
+            })
+        } catch {
+            Alert.alert(
+                'Push notifications could not be enabled',
+                'Could not check the notifications permission, please try again later.'
+            )
+        } finally {
+            isEnablingRef.current = false
+            setIsEnabling(false)
+        }
     }, [createWebhookMutation])
 
     return (
@@ -200,6 +212,7 @@ export default function NotificationsScreen() {
                     </Text>
                     <TouchableOpacity
                         onPress={enableWebhook}
+                        disabled={isEnabling}
                         style={{
                             backgroundColor: COLORS.info,
                             padding: 10,
@@ -211,7 +224,7 @@ export default function NotificationsScreen() {
                             gap: 8,
                         }}
                     >
-                        {createWebhookMutation.isPending ? (
+                        {isEnabling ? (
                             <ActivityIndicator sm={true} monochrome={true} />
                         ) : (
                             <Text style={{ color: COLORS.bgApp, fontSize: 14, fontWeight: '500' }}>

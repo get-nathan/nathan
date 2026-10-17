@@ -1,5 +1,4 @@
-import { loginWithMfaPrompt } from '@/lib/auth'
-import WidgetKitModule from '@/modules/widgetkit'
+import { refreshSession } from '@/lib/n8n/client'
 import { usePersistedStore } from '@/store/persisted'
 import { COLORS } from '@/theme/colors'
 import { router, useLocalSearchParams } from 'expo-router'
@@ -10,57 +9,48 @@ export default function RefreshScreen() {
     const { connectionId } = useLocalSearchParams<{ connectionId?: string }>()
     const connections = usePersistedStore((state) => state.connections)
     const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading')
+    const [failedEmails, setFailedEmails] = useState<string[]>([])
     const hasStarted = useRef(false)
 
     useEffect(() => {
         if (hasStarted.current) return
         hasStarted.current = true
 
-        const connection = connectionId ? connections.find((c) => c.id === connectionId) : null
+        const targets = connectionId
+            ? connections.filter((c) => c.id === connectionId)
+            : connections
 
         async function refresh() {
-            try {
-                const widgetConnections = await Promise.all(
-                    connections.map(async (c) => {
-                        try {
-                            const target = connection && c.id === connection.id ? connection : c
-                            const { n8nAuthValue, browserId } = await loginWithMfaPrompt(
-                                target.url,
-                                target.email,
-                                target.password
-                            )
-                            return {
-                                id: c.id,
-                                url: c.url,
-                                email: c.email,
-                                authToken: n8nAuthValue,
-                                browserId,
-                            }
-                        } catch {
-                            return {
-                                id: c.id,
-                                url: c.url,
-                                email: c.email,
-                                authToken: '',
-                                browserId: '',
-                            }
-                        }
-                    })
-                )
-
-                WidgetKitModule.setConnections(widgetConnections)
-                setStatus('success')
-
-                setTimeout(() => {
-                    if (router.canGoBack()) {
-                        router.back()
-                    } else {
-                        router.replace('/home')
-                    }
-                }, 1200)
-            } catch {
-                setStatus('error')
+            // one connection at a time, so MFA prompts don't stack. A new session reaches the
+            // widgets through WidgetSyncer; a failed one leaves the widget's previous token alone.
+            const failed: string[] = []
+            for (const connection of targets) {
+                try {
+                    await refreshSession(connection)
+                } catch {
+                    failed.push(connection.email)
+                }
             }
+
+            setFailedEmails(failed)
+
+            if (targets.length === 0 || failed.length === targets.length) {
+                setStatus('error')
+                return
+            }
+
+            setStatus('success')
+
+            // leave partial failures on screen so they can be read
+            if (failed.length > 0) return
+
+            setTimeout(() => {
+                if (router.canGoBack()) {
+                    router.back()
+                } else {
+                    router.replace('/home')
+                }
+            }, 1200)
         }
 
         refresh()
@@ -116,6 +106,21 @@ export default function RefreshScreen() {
                     >
                         Your widget will update shortly
                     </Text>
+                    {failedEmails.length > 0 && (
+                        <>
+                            <Text
+                                style={{
+                                    color: COLORS.danger,
+                                    fontSize: 14,
+                                    marginTop: 16,
+                                    textAlign: 'center',
+                                }}
+                            >
+                                Could not refresh {failedEmails.join(', ')}
+                            </Text>
+                            <GoBackButton />
+                        </>
+                    )}
                 </>
             )}
 
@@ -141,30 +146,36 @@ export default function RefreshScreen() {
                             textAlign: 'center',
                         }}
                     >
-                        Please try logging in again
+                        {failedEmails.length > 0
+                            ? `Could not log in to ${failedEmails.join(', ')}. Please try again.`
+                            : 'This connection no longer exists.'}
                     </Text>
-                    <TouchableOpacity
-                        onPress={() => {
-                            if (router.canGoBack()) {
-                                router.back()
-                            } else {
-                                router.replace('/home')
-                            }
-                        }}
-                        style={{
-                            marginTop: 24,
-                            paddingVertical: 12,
-                            paddingHorizontal: 24,
-                            borderRadius: 10,
-                            backgroundColor: COLORS.bgLevel2,
-                        }}
-                    >
-                        <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: '500' }}>
-                            Go Back
-                        </Text>
-                    </TouchableOpacity>
+                    <GoBackButton />
                 </>
             )}
         </View>
+    )
+}
+
+function GoBackButton() {
+    return (
+        <TouchableOpacity
+            onPress={() => {
+                if (router.canGoBack()) {
+                    router.back()
+                } else {
+                    router.replace('/home')
+                }
+            }}
+            style={{
+                marginTop: 24,
+                paddingVertical: 12,
+                paddingHorizontal: 24,
+                borderRadius: 10,
+                backgroundColor: COLORS.bgLevel2,
+            }}
+        >
+            <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: '500' }}>Go Back</Text>
+        </TouchableOpacity>
     )
 }

@@ -1,4 +1,55 @@
 import Alert from '@blazejkustra/react-native-alert'
+import pRetry from 'p-retry'
+
+// Transient statuses worth retrying; definitive errors (401, 404) are not.
+const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504])
+
+class RetryableStatusError extends Error {
+    readonly response: Response
+
+    constructor(response: Response) {
+        super(`Retryable HTTP status ${response.status}`)
+        this.response = response
+    }
+}
+
+export async function fetchWithRetry(
+    input: RequestInfo | URL,
+    init?: RequestInit
+): Promise<Response> {
+    try {
+        return await pRetry(
+            async () => {
+                const response = await fetch(input, init)
+                if (RETRYABLE_STATUSES.has(response.status)) {
+                    throw new RetryableStatusError(response)
+                }
+                return response
+            },
+            {
+                retries: 5,
+                minTimeout: 250,
+                // Can't pass init.signal as p-retry's `signal` option: RN's
+                // AbortSignal shim lacks throwIfAborted(), which p-retry calls.
+                shouldRetry: () => !init?.signal?.aborted,
+            }
+        )
+    } catch (error) {
+        // Retries exhausted on an HTTP error: hand back the last response so
+        // callers still see its status and body.
+        if (error instanceof RetryableStatusError) return error.response
+        throw error
+    }
+}
+
+// multiple cookies can be folded into one header, separated by commas
+const N8N_AUTH_COOKIE_REGEX = /(?:^|[;,]\s*)n8n-auth=([^;,]+)/
+
+export const NOT_N8N_MESSAGE = "This doesn't look like an n8n instance, please check the URL."
+
+export function isJsonResponse(response: Response) {
+    return (response.headers.get('content-type') || '').includes('application/json')
+}
 
 export function generateBrowserId() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
@@ -34,7 +85,7 @@ export async function login(url: string, email: string, password: string, mfaCod
         body.mfaCode = mfaCode
     }
 
-    const res = await fetch(`${url}/rest/login`, {
+    const res = await fetchWithRetry(`${url}/rest/login`, {
         method: 'POST',
         body: JSON.stringify(body),
         headers: {
@@ -46,8 +97,38 @@ export async function login(url: string, email: string, password: string, mfaCod
         },
     })
 
-    const data = await res.json()
-    console.log('[login] data', JSON.stringify(data, null, 2))
+    const data = await readLoginResponse(res, !!mfaCode)
+
+    const n8nAuthValue = (res.headers.get('set-cookie') || '').match(N8N_AUTH_COOKIE_REGEX)?.[1]
+
+    if (!n8nAuthValue) {
+        throw new Error('Failed to login')
+    }
+
+    const userId = data.data?.id
+
+    return {
+        browserId,
+        n8nAuthValue,
+        userId,
+    }
+}
+
+// Parses the /rest/login response, throwing a readable error for anything but a login
+async function readLoginResponse(res: Response, withMfaCode: boolean) {
+    // a wrong URL usually answers with an HTML page
+    if (!isJsonResponse(res)) {
+        throw new Error(
+            res.status >= 500
+                ? `The server is not responding (HTTP ${res.status})`
+                : NOT_N8N_MESSAGE
+        )
+    }
+
+    const data = await res.json().catch(() => null)
+    if (!data) {
+        throw new Error(NOT_N8N_MESSAGE)
+    }
 
     // Check if 2FA is required
     if (data.code === 998) {
@@ -55,24 +136,13 @@ export async function login(url: string, email: string, password: string, mfaCod
     }
 
     if (!res.ok) {
-        throw new Error('Invalid credentials')
+        if (res.status === 401 || res.status === 403) {
+            throw new Error(withMfaCode ? 'Invalid two-factor code' : 'Invalid credentials')
+        }
+        throw new Error(data.message || `Could not log in (HTTP ${res.status})`)
     }
 
-    const setCookie = res.headers.get('set-cookie')
-    const n8nAuth = setCookie?.split('; ').find((cookie) => cookie.startsWith('n8n-auth='))
-    const n8nAuthValue = n8nAuth?.split('=')[1]
-
-    if (!n8nAuthValue) {
-        throw new Error('Failed to login')
-    }
-
-    const userId = data.data.id
-
-    return {
-        browserId,
-        n8nAuthValue,
-        userId,
-    }
+    return data
 }
 
 export async function loginWithMfaPrompt(

@@ -17,14 +17,15 @@ import buildPlaceholder from '@/components/base/Placeholder'
 import RefreshControl from '@/components/base/RefreshControl'
 import Text from '@/components/base/Text'
 import { formatDate } from '@/lib/format'
-import { usePersistedStore } from '@/store/persisted'
+import { queryClient } from '@/lib/query'
+import { useCurrentConnectionId, usePersistedStore } from '@/store/persisted'
 import { COLORS } from '@/theme/colors'
 import Alert from '@blazejkustra/react-native-alert'
 import { Ionicons } from '@expo/vector-icons'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import * as Haptics from 'expo-haptics'
 import { Stack, router, useLocalSearchParams, useNavigation } from 'expo-router'
-import { useLayoutEffect, useMemo } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react'
 import { ScrollView, TouchableOpacity, View } from 'react-native'
 import ContextMenu from 'react-native-context-menu-view'
 
@@ -34,17 +35,28 @@ export default function WorkflowIndexScreen() {
 
     const acknowledged = usePersistedStore((state) => state.acknowledgments)
     const acknowledge = usePersistedStore((state) => state.acknowledge)
+    const connectionId = useCurrentConnectionId()
+    const [isDeleted, setIsDeleted] = useState(false)
 
     const workflowQuery = useQuery({
-        queryKey: ['workflows', workflowId],
+        queryKey: [connectionId, 'workflows', workflowId],
         queryFn: async () => await fetchWorkflow(workflowId),
-        enabled: !!workflowId,
+        // a deleted workflow would 404 while the screen is dismissed
+        enabled: !!workflowId && !isDeleted,
     })
 
     const tagsQuery = useQuery({
-        queryKey: ['tags'],
+        queryKey: [connectionId, 'tags'],
         queryFn: async () => await fetchTags(),
     })
+
+    // workflow lists (home, "All workflows") are `[connectionId, 'projects', projectId, 'workflows']`
+    const invalidateWorkflowLists = useCallback(() => {
+        queryClient.invalidateQueries({
+            queryKey: [connectionId, 'projects'],
+            predicate: (query) => query.queryKey[3] === 'workflows',
+        })
+    }, [connectionId])
 
     const updateWorkflowMutation = useMutation({
         mutationFn: async (updateData: Record<string, unknown>) => {
@@ -52,6 +64,7 @@ export default function WorkflowIndexScreen() {
         },
         onSuccess: () => {
             workflowQuery.refetch()
+            invalidateWorkflowLists()
         },
         onError: (error) => {
             Alert.alert('Error', error.message)
@@ -62,6 +75,7 @@ export default function WorkflowIndexScreen() {
         mutationFn: async () => await archiveWorkflow(workflowId),
         onSuccess: () => {
             workflowQuery.refetch()
+            invalidateWorkflowLists()
         },
         onError: (error) => {
             Alert.alert('Error', error.message)
@@ -72,6 +86,7 @@ export default function WorkflowIndexScreen() {
         mutationFn: async () => await unarchiveWorkflow(workflowId),
         onSuccess: () => {
             workflowQuery.refetch()
+            invalidateWorkflowLists()
         },
         onError: (error) => {
             Alert.alert('Error', error.message)
@@ -81,6 +96,9 @@ export default function WorkflowIndexScreen() {
     const deleteWorkflowMutation = useMutation({
         mutationFn: async () => await deleteWorkflow(workflowId),
         onSuccess: () => {
+            setIsDeleted(true)
+            queryClient.removeQueries({ queryKey: [connectionId, 'workflows', workflowId] })
+            invalidateWorkflowLists()
             router.dismissTo('/home')
         },
         onError: (error) => {
@@ -411,8 +429,6 @@ export default function WorkflowIndexScreen() {
                                         : []),
                                 ]}
                                 onPress={(e) => {
-                                    console.log(e.nativeEvent)
-
                                     if (e.nativeEvent.name === 'Add new tag') {
                                         Alert.prompt('Add tag', 'Enter the name for your new tag', [
                                             { text: 'Cancel', style: 'cancel' },

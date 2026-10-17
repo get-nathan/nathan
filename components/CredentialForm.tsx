@@ -416,10 +416,26 @@ export function computeRequiredPropertiesFilled(
     return true
 }
 
+// n8n sends stored secrets back as these placeholders instead of their values
+function isRedactedValue(v: unknown) {
+    return (
+        typeof v === 'string' &&
+        (v.startsWith('__n8n_BLANK_VALUE_') || v.startsWith('__n8n_EMPTY_VALUE_'))
+    )
+}
+
+/**
+ * Keeps only the values worth saving, like the web editor does.
+ *
+ * Pass `keepRedacted` when updating: n8n replaces the stored data with the request body and only
+ * swaps redacted placeholders back for the stored values, so dropping a placeholder deletes that
+ * secret (e.g. a password, or an OAuth token that isn't part of the form).
+ */
 export function pruneCredentialData(
     definitions: CredentialDefinition[],
     typeName: string,
-    values: Record<string, unknown>
+    values: Record<string, unknown>,
+    { keepRedacted = false }: { keepRedacted?: boolean } = {}
 ): Record<string, unknown> {
     const props = getMergedCredentialProperties(definitions, typeName)
     const def = definitions.find((d) => d.name === typeName)
@@ -439,8 +455,11 @@ export function pruneCredentialData(
         // Skip undefined/null values
         if (v === undefined || v === null) continue
 
-        // Skip blank tokens (unchanged server-side values)
-        if (typeof v === 'string' && v.startsWith('__n8n_BLANK_VALUE_')) continue
+        // Redacted placeholders stand for unchanged server-side values
+        if (isRedactedValue(v)) {
+            if (keepRedacted) pruned[p.name] = v
+            continue
+        }
 
         // Skip empty strings
         if (v === '') continue
@@ -450,6 +469,14 @@ export function pruneCredentialData(
 
         // Include the value
         pruned[p.name] = v
+    }
+
+    // values stored outside the form (e.g. `oauthTokenData`) come back redacted too
+    if (keepRedacted) {
+        for (const [key, v] of Object.entries(values)) {
+            if (props.some((p) => p.name === key)) continue
+            if (isRedactedValue(v)) pruned[key] = v
+        }
     }
 
     return pruned

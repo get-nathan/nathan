@@ -1,6 +1,7 @@
-import { fetchWorkflows } from '@/api/queries/workflow'
+import { fetchProjectWorkflows } from '@/api/queries/workflow'
 import WorkflowCard from '@/components/WorkflowCard'
 import buildPlaceholder from '@/components/base/Placeholder'
+import RefreshControl from '@/components/base/RefreshControl'
 import { usePersistedStore } from '@/store/persisted'
 import { useQuery } from '@tanstack/react-query'
 import { router } from 'expo-router'
@@ -11,14 +12,15 @@ export default function WorkflowAllScreen() {
     const currentConnection = usePersistedStore((state) => state.currentConnection)
     const currentProjectId = useMemo(() => currentConnection?.currentProjectId, [currentConnection])
 
+    // same query as the home screen's recent workflows
     const projectWorkflowsQuery = useQuery({
-        queryKey: ['projects', currentProjectId, 'workflows'],
-        queryFn: () => fetchWorkflows({ filter: { projectId: currentProjectId } }),
+        queryKey: [currentConnection?.id, 'projects', currentProjectId, 'workflows'],
+        queryFn: () => fetchProjectWorkflows(currentProjectId!),
         enabled: !!currentProjectId,
     })
 
     const workflows = useMemo(() => {
-        return projectWorkflowsQuery.data?.data || []
+        return projectWorkflowsQuery.data || []
     }, [projectWorkflowsQuery.data])
 
     const Placeholder = useMemo(() => {
@@ -46,6 +48,7 @@ export default function WorkflowAllScreen() {
         <ScrollView
             contentInsetAdjustmentBehavior="automatic"
             nestedScrollEnabled={true}
+            refreshControl={<RefreshControl onRefresh={projectWorkflowsQuery.refetch} />}
             style={{ flex: 1 }}
             contentContainerStyle={{
                 flexDirection: 'row',

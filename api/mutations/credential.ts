@@ -1,6 +1,12 @@
 import client from '@/lib/n8n/client'
 
-export async function createCredential(body: { name: string; type: string; data: unknown }) {
+// without `projectId` n8n puts the credential in the personal project
+export async function createCredential(body: {
+    name: string
+    type: string
+    data: unknown
+    projectId?: string
+}) {
     return await client.post<unknown>('/rest/credentials', {
         options: { body: JSON.stringify(body) },
     })

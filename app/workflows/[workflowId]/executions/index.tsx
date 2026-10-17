@@ -1,18 +1,22 @@
 import { fetchExecutions } from '@/api/queries/execution'
 import { fetchWorkflow } from '@/api/queries/workflow'
 import ExecutionRow from '@/components/ExecutionRow'
-import buildPlaceholder from '@/components/base/Placeholder'
+import buildPlaceholder, { buildErrorLabel } from '@/components/base/Placeholder'
 import RefreshControl from '@/components/base/RefreshControl'
 import { useFlashlistProps, useSearchParams } from '@/lib/hooks'
+import { isExecutionInProgress } from '@/lib/n8n/execution'
+import { useCurrentConnectionId } from '@/store/persisted'
 import { FlashList } from '@shopify/flash-list'
 import { useQuery } from '@tanstack/react-query'
+import ms from 'ms'
 import { useMemo } from 'react'
 
 export default function WorkflowExecutionsScreen() {
     const { workflowId } = useSearchParams<{ workflowId: string }>()
+    const connectionId = useCurrentConnectionId()
 
     const workflowQuery = useQuery({
-        queryKey: ['workflows', workflowId],
+        queryKey: [connectionId, 'workflows', workflowId],
         queryFn: async () => {
             const workflow = await fetchWorkflow(workflowId)
             return workflow
@@ -21,7 +25,7 @@ export default function WorkflowExecutionsScreen() {
     })
 
     const workflowExecutionsQuery = useQuery({
-        queryKey: ['workflows', workflowId, 'executions'],
+        queryKey: [connectionId, 'workflows', workflowId, 'executions'],
         queryFn: async () => {
             const executions = await fetchExecutions({
                 filter: {
@@ -31,6 +35,11 @@ export default function WorkflowExecutionsScreen() {
             return executions
         },
         enabled: !!workflowId,
+        // keep polling while any listed execution hasn't finished
+        refetchInterval: (query) =>
+            query.state.data?.results.some((execution) => isExecutionInProgress(execution.status))
+                ? ms('5s')
+                : false,
     })
 
     const workflowExecutions = useMemo(() => {
@@ -43,10 +52,7 @@ export default function WorkflowExecutionsScreen() {
             hasData: !!workflowQuery.data,
             emptyLabel: 'No workflow found',
             isError: workflowQuery.isError,
-            errorLabel:
-                'Failed to fetch workflow' + workflowQuery.error?.message
-                    ? `(${workflowQuery.error?.message})`
-                    : '',
+            errorLabel: buildErrorLabel('Failed to fetch workflow', workflowQuery.error?.message),
         })
 
         if (emptyWorkflow) {
@@ -58,10 +64,10 @@ export default function WorkflowExecutionsScreen() {
             hasData: workflowExecutions.length > 0,
             emptyLabel: 'No executions found',
             isError: workflowExecutionsQuery.isError,
-            errorLabel:
-                'Failed to fetch executions' + workflowExecutionsQuery.error?.message
-                    ? `(${workflowExecutionsQuery.error?.message})`
-                    : '',
+            errorLabel: buildErrorLabel(
+                'Failed to fetch executions',
+                workflowExecutionsQuery.error?.message
+            ),
         })
         return emptyCredentials
     }, [

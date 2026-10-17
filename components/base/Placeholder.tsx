@@ -63,6 +63,11 @@ export default function buildPlaceholder({
     return undefined
 }
 
+// "Failed to fetch credentials (Network request failed)", or just the prefix without a message
+export function buildErrorLabel(prefix: string, message?: string) {
+    return message ? `${prefix} (${message})` : prefix
+}
+
 function LoadingIndicatorWithHint() {
     const [shouldShowHint, setShouldShowHint] = useState(false)
 

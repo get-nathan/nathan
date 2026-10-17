@@ -2,6 +2,7 @@ import {
     deleteCredential,
     fetchCredential,
     fetchCredentialSchema,
+    invalidateCredentialLists,
     updateCredential,
 } from '@/api/queries/credential'
 import CredentialForm, {
@@ -13,40 +14,51 @@ import buildPlaceholder from '@/components/base/Placeholder'
 import { useSearchParams } from '@/lib/hooks'
 import { applyDefaults } from '@/lib/n8n/credentials'
 import { queryClient } from '@/lib/query'
+import { useCurrentConnectionId } from '@/store/persisted'
 import { COLORS } from '@/theme/colors'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import * as Haptics from 'expo-haptics'
 import { router, useNavigation } from 'expo-router'
+import isEqual from 'lodash/isEqual'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import {
     Alert,
     Keyboard,
     Text,
+    TextInput,
     TouchableOpacity,
     TouchableWithoutFeedback,
     View,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
+// credential data can also come back as an (encrypted) string
+function asCredentialData(data: unknown) {
+    return data && typeof data === 'object' ? (data as Record<string, unknown>) : {}
+}
+
 export default function EditCredentialScreen() {
     const { credentialId } = useSearchParams<{
         credentialId: string
     }>()
     const navigation = useNavigation()
+    const connectionId = useCurrentConnectionId()
 
     const [editableCredential, setEditableCredential] = useState<any>(null)
+    const [isDeleted, setIsDeleted] = useState(false)
 
     const credentialQuery = useQuery({
-        queryKey: ['credentials', credentialId],
+        queryKey: [connectionId, 'credentials', credentialId],
         queryFn: async () => {
             const credential = await fetchCredential(credentialId)
             return credential
         },
-        enabled: !!credentialId,
+        // a deleted credential would 404 while the screen is dismissed
+        enabled: !!credentialId && !isDeleted,
     })
 
     const schemaQuery = useQuery({
-        queryKey: ['credential-schema'],
+        queryKey: [connectionId, 'credential-schema'],
         queryFn: fetchCredentialSchema,
     })
 
@@ -62,7 +74,8 @@ export default function EditCredentialScreen() {
             })
         },
         onSuccess: () => {
-            queryClient.resetQueries({ queryKey: ['credentials', credentialId] })
+            queryClient.invalidateQueries({ queryKey: [connectionId, 'credentials', credentialId] })
+            invalidateCredentialLists(connectionId)
             router.back()
         },
         onError: (error) => {
@@ -75,7 +88,9 @@ export default function EditCredentialScreen() {
             await deleteCredential(credentialId as string)
         },
         onSuccess: () => {
-            queryClient.resetQueries({ queryKey: ['credentials', credentialId] })
+            setIsDeleted(true)
+            queryClient.removeQueries({ queryKey: [connectionId, 'credentials', credentialId] })
+            invalidateCredentialLists(connectionId)
             router.back()
         },
         onError: (error) => {
@@ -83,8 +98,9 @@ export default function EditCredentialScreen() {
         },
     })
 
+    const credentialName = credentialQuery.data?.name
     const showDeletePrompt = useCallback(() => {
-        Alert.alert('Delete Credential', `Are you sure you want to delete "${credentialId}"?`, [
+        Alert.alert('Delete Credential', `Are you sure you want to delete "${credentialName}"?`, [
             {
                 text: 'Cancel',
                 style: 'cancel',
@@ -97,7 +113,7 @@ export default function EditCredentialScreen() {
                 },
             },
         ])
-    }, [deleteCredentialMutation, credentialId])
+    }, [deleteCredentialMutation, credentialName])
 
     const Placeholder = useMemo(() => {
         return buildPlaceholder({
@@ -120,10 +136,7 @@ export default function EditCredentialScreen() {
         if (credentialQuery.data && schemaQuery.data) {
             const defs = schemaQuery.data
             const type = credentialQuery.data.type
-            const baseData =
-                credentialQuery.data.data && typeof credentialQuery.data.data === 'object'
-                    ? (credentialQuery.data.data as Record<string, unknown>)
-                    : {}
+            const baseData = asCredentialData(credentialQuery.data.data)
             const withDefaults = applyDefaults(defs as any, type, baseData)
             setEditableCredential({ ...credentialQuery.data, data: withDefaults })
         }
@@ -136,15 +149,19 @@ export default function EditCredentialScreen() {
         })
     }, [credentialQuery.data, navigation])
 
+    // server requires credential names to be 3-128 characters
+    const isNameValid = useMemo(() => {
+        const trimmed = (editableCredential?.name || '').trim()
+        return trimmed.length >= 3 && trimmed.length <= 128
+    }, [editableCredential?.name])
+
     const isValid = useMemo(() => {
+        if (!isNameValid) return false
         if (!schemaQuery.data) return true
-        const values: Record<string, unknown> =
-            editableCredential?.data && typeof editableCredential.data === 'object'
-                ? (editableCredential.data as Record<string, unknown>)
-                : {}
+        const values = asCredentialData(editableCredential?.data)
         const typeName = editableCredential?.type || ''
         return computeRequiredPropertiesFilled(schemaQuery.data, typeName, values)
-    }, [schemaQuery.data, editableCredential])
+    }, [schemaQuery.data, editableCredential, isNameValid])
 
     const isOAuth = useMemo(() => {
         if (!schemaQuery.data || !editableCredential?.type) return false
@@ -185,16 +202,35 @@ export default function EditCredentialScreen() {
                                 </Text>
                             </View>
                         ) : null}
+
+                        <View style={{ gap: 8 }}>
+                            <Text style={{ fontSize: 14, color: COLORS.text }}>Name</Text>
+                            <TextInput
+                                value={editableCredential.name}
+                                onChangeText={(name) =>
+                                    setEditableCredential((c: any) => ({ ...c, name }))
+                                }
+                                placeholder="Credential name"
+                                placeholderTextColor={COLORS.textMuted}
+                                maxLength={128}
+                                style={{
+                                    borderRadius: 8,
+                                    paddingHorizontal: 12,
+                                    paddingVertical: 12,
+                                    backgroundColor: COLORS.bgLevel2,
+                                    color: COLORS.text,
+                                }}
+                            />
+                            <Text style={{ fontSize: 12, color: COLORS.textMuted }}>
+                                Between 3 and 128 characters.
+                            </Text>
+                        </View>
+
                         {schemaQuery.data ? (
                             <CredentialForm
                                 typeName={editableCredential.type}
                                 definitions={schemaQuery.data}
-                                value={
-                                    editableCredential.data &&
-                                    typeof editableCredential.data === 'object'
-                                        ? (editableCredential.data as Record<string, unknown>)
-                                        : {}
-                                }
+                                value={asCredentialData(editableCredential.data)}
                                 onChange={(next) =>
                                     setEditableCredential((c: any) => ({ ...c, data: next }))
                                 }
@@ -214,34 +250,50 @@ export default function EditCredentialScreen() {
                             onPress={async () => {
                                 Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
 
-                                // check if it has changed
-                                try {
-                                    const prev =
-                                        credentialQuery.data?.data &&
-                                        typeof credentialQuery.data.data === 'object'
-                                            ? (credentialQuery.data.data as Record<string, unknown>)
-                                            : {}
-                                    const isSame =
-                                        JSON.stringify(prev) ===
-                                        JSON.stringify(editableCredential.data || {})
-                                    if (isSame) return
-                                } catch (_e) {}
+                                const name = editableCredential.name.trim()
+                                const nextData = asCredentialData(editableCredential.data)
 
-                                // Prune credential data like the web editor does
-                                const prunedData = schemaQuery.data
-                                    ? pruneCredentialData(
-                                          schemaQuery.data,
-                                          editableCredential.type,
-                                          editableCredential.data &&
-                                              typeof editableCredential.data === 'object'
-                                              ? (editableCredential.data as Record<string, unknown>)
-                                              : {}
-                                      )
-                                    : editableCredential.data
+                                if (!schemaQuery.data) {
+                                    editCredentialMutation.mutate({
+                                        credentialId,
+                                        name,
+                                        type: editableCredential.type,
+                                        data: nextData,
+                                    })
+                                    return
+                                }
+
+                                // Prune credential data like the web editor does, keeping the
+                                // redacted secrets so n8n restores them instead of deleting them
+                                const prune = (data: Record<string, unknown>) =>
+                                    pruneCredentialData(
+                                        schemaQuery.data,
+                                        editableCredential.type,
+                                        data,
+                                        { keepRedacted: true }
+                                    )
+                                const prunedData = prune(nextData)
+
+                                // compare against the server data the form started from
+                                // (defaults filled in), both pruned the same way
+                                const prevPrunedData = prune(
+                                    applyDefaults(
+                                        schemaQuery.data as any,
+                                        editableCredential.type,
+                                        asCredentialData(credentialQuery.data?.data)
+                                    )
+                                )
+                                if (
+                                    name === credentialQuery.data?.name &&
+                                    isEqual(prevPrunedData, prunedData)
+                                ) {
+                                    router.back()
+                                    return
+                                }
 
                                 editCredentialMutation.mutate({
                                     credentialId,
-                                    name: editableCredential.name,
+                                    name,
                                     type: editableCredential.type,
                                     data: prunedData,
                                 })
@@ -260,7 +312,9 @@ export default function EditCredentialScreen() {
                                     ? 'Saving...'
                                     : isValid
                                       ? 'Save'
-                                      : 'Fill required fields'}
+                                      : isNameValid
+                                        ? 'Fill required fields'
+                                        : 'Enter a name'}
                             </Text>
                         </TouchableOpacity>
 
@@ -285,5 +339,3 @@ export default function EditCredentialScreen() {
         </SafeAreaView>
     )
 }
-
-// moved to lib/credentials

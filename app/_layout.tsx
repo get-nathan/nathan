@@ -1,4 +1,5 @@
 import { WidgetSyncer } from '@/components/base/WidgetSyncer'
+import { useNotificationHandler } from '@/lib/hooks'
 import { queryClient } from '@/lib/query'
 import { mmkvStorage } from '@/lib/storage'
 import { COLORS } from '@/theme/colors'
@@ -72,6 +73,7 @@ function RootLayout() {
     }
 
     useQuickActionRouting()
+    useNotificationHandler()
     const ref = useNavigationContainerRef()
 
     useEffect(() => {
@@ -105,6 +107,8 @@ function RootLayout() {
                             client={queryClient}
                             persistOptions={{
                                 persister: mmkvPersister,
+                                // bumped when query keys change shape, so old caches are dropped
+                                buster: 'connection-scoped-keys',
                                 dehydrateOptions: {
                                     shouldDehydrateQuery: (query) =>
                                         query.state.status !== 'pending' &&

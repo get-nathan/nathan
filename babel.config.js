@@ -13,5 +13,11 @@ module.exports = (api) => {
             ],
             'hot-updater/babel-plugin',
         ],
+        env: {
+            production: {
+                // keep logs (and Sentry's console breadcrumbs) out of release builds
+                plugins: [['transform-remove-console', { exclude: ['error', 'warn'] }]],
+            },
+        },
     }
 }

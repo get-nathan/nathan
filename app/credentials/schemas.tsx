@@ -1,7 +1,8 @@
 import { fetchCredentialSchema } from '@/api/queries/credential'
-import buildPlaceholder from '@/components/base/Placeholder'
+import buildPlaceholder, { buildErrorLabel } from '@/components/base/Placeholder'
 import RefreshControl from '@/components/base/RefreshControl'
 import { useFlashlistProps, useSearchParams } from '@/lib/hooks'
+import { useCurrentConnectionId } from '@/store/persisted'
 import { COLORS } from '@/theme/colors'
 import { Ionicons } from '@expo/vector-icons'
 import { FlashList } from '@shopify/flash-list'
@@ -20,9 +21,11 @@ export default function CredentialSchemasScreen() {
     const navigation = useNavigation()
     const [requestedCount, setRequestedCount] = useState(100)
     const [searchString, setSearchString] = useState('')
+    const connectionId = useCurrentConnectionId()
 
+    // same key as the add and edit screens, so the large types list is fetched once
     const credentialSchemaQuery = useQuery({
-        queryKey: ['credentials', 'schema'],
+        queryKey: [connectionId, 'credential-schema'],
         queryFn: async () => {
             const credentialTypes = await fetchCredentialSchema()
             return credentialTypes
@@ -34,17 +37,19 @@ export default function CredentialSchemasScreen() {
     }, [credentialSchemaQuery.data])
 
     const filteredCredentialSchemas = useMemo(() => {
-        return (
-            credentialSchemas
-                .filter(
-                    (credentialSchema) =>
-                        credentialSchema.displayName &&
-                        !credentialSchema.displayName.includes('OAuth')
-                )
-                .filter((credentialSchema) =>
-                    credentialSchema.name.toLowerCase().includes(searchString.toLowerCase())
-                ) || []
-        )
+        const search = searchString.toLowerCase()
+        // search what the list shows (`displayName`), plus the internal name
+        return credentialSchemas
+            .filter(
+                (credentialSchema) =>
+                    credentialSchema.displayName && !credentialSchema.displayName.includes('OAuth')
+            )
+            .filter(
+                (credentialSchema) =>
+                    credentialSchema.displayName!.toLowerCase().includes(search) ||
+                    credentialSchema.name.toLowerCase().includes(search)
+            )
+            .sort((a, b) => a.displayName!.localeCompare(b.displayName!))
     }, [credentialSchemas, searchString])
 
     const Placeholder = useMemo(() => {
@@ -53,10 +58,10 @@ export default function CredentialSchemasScreen() {
             hasData: credentialSchemas.length > 0,
             emptyLabel: 'No credential schemas found',
             isError: credentialSchemaQuery.isError,
-            errorLabel:
-                'Failed to fetch credential schemas' + credentialSchemaQuery.error?.message
-                    ? `(${credentialSchemaQuery.error?.message})`
-                    : '',
+            errorLabel: buildErrorLabel(
+                'Failed to fetch credential schemas',
+                credentialSchemaQuery.error?.message
+            ),
         })
     }, [
         credentialSchemas.length,

@@ -22,6 +22,14 @@ export async function fetchWorkflows(params: {
     })
 }
 
+// A project's workflows without archived ones, most recently updated first
+export async function fetchProjectWorkflows(projectId: string) {
+    const { data } = await fetchWorkflows({ filter: { projectId } })
+    return data
+        .filter((workflow) => !workflow.isArchived)
+        .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+}
+
 export async function fetchActiveWorkflows() {
     return await client.get<string[]>('/rest/active-workflows')
 }

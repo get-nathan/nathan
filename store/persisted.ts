@@ -1,4 +1,5 @@
 import { mmkvStorage } from '@/lib/storage'
+import { useStore } from '@/store/default'
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 
@@ -47,16 +48,26 @@ export const usePersistedStore = create<PersistedStoreState>()(
             connections: [],
             currentConnection: null,
             removeConnection: (connectionId: string) => {
-                const newConnections = get().connections.filter((c) => c.id !== connectionId)
+                const { connections, currentConnection } = get()
+                const newConnections = connections.filter((c) => c.id !== connectionId)
 
+                // only move away from the current connection when it's the one being removed
                 set({
                     connections: newConnections,
-                    currentConnection: newConnections[0] || null,
+                    currentConnection:
+                        currentConnection?.id === connectionId
+                            ? newConnections[0] || null
+                            : currentConnection,
                 })
+
+                useStore.getState().clearSession(connectionId)
             },
             addConnection: (connection: Connection) => {
                 set((state) => ({
-                    connections: [...state.connections, connection],
+                    connections: [
+                        ...state.connections.filter((c) => c.id !== connection.id),
+                        connection,
+                    ],
                 }))
             },
             switchConnection: ({
@@ -81,8 +92,6 @@ export const usePersistedStore = create<PersistedStoreState>()(
                     connections: newConnections,
                     currentConnection: newConnection,
                 })
-
-                // queryClient.invalidateQueries()
             },
 
             countToReviewPrompt: 12,
@@ -119,3 +128,7 @@ export const usePersistedStore = create<PersistedStoreState>()(
         }
     )
 )
+
+export function useCurrentConnectionId() {
+    return usePersistedStore((state) => state.currentConnection?.id)
+}

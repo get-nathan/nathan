@@ -1,63 +1,106 @@
-import { loginWithMfaPrompt } from '@/lib/auth'
-import { useStore } from '@/store/default'
-import { usePersistedStore } from '@/store/persisted'
+import { MfaCancelledError, MfaRequiredError, login, loginWithMfaPrompt } from '@/lib/auth'
+import { type Session, useStore } from '@/store/default'
+import { type Connection, usePersistedStore } from '@/store/persisted'
 
-// In-flight login promises keyed by connection url+email to prevent duplicate logins
-const inflightLogins = new Map<string, Promise<{ browserId: string; n8nAuthValue: string }>>()
+// In-flight logins keyed by connection id, so concurrent requests share one login
+const inflightLogins = new Map<string, { promise: Promise<Session>; prompt: boolean }>()
 
-async function ensureClient(
-    connection: ReturnType<typeof usePersistedStore.getState>['currentConnection']
-) {
-    let currentClient = useStore.getState().currentClient
-    if (!currentClient) {
-        const key = `${connection!.url}|${connection!.email}`
-        let promise = inflightLogins.get(key)
-        if (!promise) {
-            promise = loginWithMfaPrompt(connection!.url, connection!.email, connection!.password, {
-                promptMessage:
-                    'Your session expired. Enter the 6-digit code from your authenticator app to continue.',
-            }).finally(() => {
-                inflightLogins.delete(key)
-            })
-            inflightLogins.set(key, promise)
+/**
+ * Returns the connection's session, logging in when there is none yet.
+ * With `prompt: false` it never asks for an MFA code and throws `MfaRequiredError` instead.
+ */
+export async function ensureSession(
+    connection: Connection,
+    { prompt = true }: { prompt?: boolean } = {}
+): Promise<Session> {
+    const existing = useStore.getState().sessions[connection.id]
+    if (existing) return existing
+
+    const inflight = inflightLogins.get(connection.id)
+    if (inflight) {
+        try {
+            return await inflight.promise
+        } catch (error) {
+            // a background login can't ask for the MFA code, so ask now
+            if (prompt && !inflight.prompt && error instanceof MfaRequiredError) {
+                return await ensureSession(connection, { prompt })
+            }
+            throw error
         }
-        const authData = await promise
-        currentClient = {
-            browserId: authData.browserId,
-            authToken: authData.n8nAuthValue,
-        }
-        useStore.setState({ currentClient })
     }
-    return currentClient
+
+    const promise = (async () => {
+        try {
+            const authData = prompt
+                ? await loginWithMfaPrompt(connection.url, connection.email, connection.password, {
+                      promptMessage:
+                          'Your session expired. Enter the 6-digit code from your authenticator app to continue.',
+                  })
+                : await login(connection.url, connection.email, connection.password)
+            const session = { browserId: authData.browserId, authToken: authData.n8nAuthValue }
+            // don't bring back a connection that was removed while logging in
+            if (usePersistedStore.getState().connections.some((c) => c.id === connection.id)) {
+                useStore.getState().setSession(connection.id, session)
+            }
+            return session
+        } finally {
+            inflightLogins.delete(connection.id)
+        }
+    })()
+    inflightLogins.set(connection.id, { promise, prompt })
+    return await promise
+}
+
+// Drops a session that stopped working, unless another request already replaced it
+function invalidateSession(connectionId: string, session: Session) {
+    if (useStore.getState().sessions[connectionId]?.authToken === session.authToken) {
+        useStore.getState().clearSession(connectionId)
+    }
+}
+
+/** Logs in again even when the connection has a session, e.g. to hand widgets a fresh token. */
+export async function refreshSession(connection: Connection) {
+    const session = useStore.getState().sessions[connection.id]
+    if (session) invalidateSession(connection.id, session)
+    return await ensureSession(connection)
+}
+
+// Requests go to the current connection unless a connection (or its id) is given
+export type ConnectionTarget = string | Connection
+
+function resolveConnection(target?: ConnectionTarget) {
+    if (target && typeof target === 'object') return target
+    const { connections, currentConnection } = usePersistedStore.getState()
+    return target ? connections.find((c) => c.id === target) : currentConnection
 }
 
 async function http(
     path: string,
     config: RequestInit & { __parseResponse?: boolean; __unwrapData?: boolean },
-    connectionId?: string
+    target?: ConnectionTarget
 ) {
-    let currentClient = useStore.getState().currentClient
+    const connection = resolveConnection(target)
 
-    const currentConnection = connectionId
-        ? usePersistedStore.getState().connections.find((c) => c.id === connectionId)
-        : usePersistedStore.getState().currentConnection
-
-    if (!currentConnection) {
+    if (!connection) {
         throw new Error('Current connection not found')
     }
 
-    if (!currentClient) {
-        currentClient = await ensureClient(currentConnection)
-    }
+    // only the connection on screen may ask for an MFA code; others fail quietly
+    const prompt = connection.id === usePersistedStore.getState().currentConnection?.id
 
-    const url = `${currentConnection.url}${path}`
+    const session = await ensureSession(connection, { prompt })
+
+    const url = `${connection.url}${path}`
 
     console.log('[n8n.http] url', url)
 
-    const buildRequest = (client: NonNullable<typeof currentClient>): Request => {
+    const buildRequest = (client: Session): Request => {
         const headers = new Headers(config.headers as HeadersInit)
 
         headers.set('X-N8N-API-KEY', client.authToken)
+        // the session cookie is sent by hand and the native cookie jar is skipped, because the jar
+        // keeps one cookie per host and every login to a host would replace it
+        headers.set('Cookie', `n8n-auth=${client.authToken}`)
         headers.set('browser-id', client.browserId)
         headers.set(
             'User-Agent',
@@ -71,23 +114,28 @@ async function http(
         return new Request(url, {
             ...config,
             headers,
+            credentials: 'omit',
         })
     }
 
-    const attempt = async (client: NonNullable<typeof currentClient>): Promise<Response> => {
+    const attempt = async (client: Session): Promise<Response> => {
         const request = buildRequest(client)
         return await fetch(request)
     }
 
-    let response: Response = await attempt(currentClient)
+    let response: Response = await attempt(session)
 
-    // If unauthorized, force a fresh login and retry once
-    if (response.status === 401 || response.status === 403) {
+    // If the session expired, log in again and retry once.
+    // 403 means missing scopes or license, which a new login doesn't fix.
+    if (response.status === 401) {
         try {
-            useStore.setState({ currentClient: null })
-            const refreshed = await ensureClient(currentConnection)
+            invalidateSession(connection.id, session)
+            const refreshed = await ensureSession(connection, { prompt })
             response = await attempt(refreshed)
-        } catch (_e) {
+        } catch (error) {
+            if (error instanceof MfaRequiredError || error instanceof MfaCancelledError) {
+                throw error
+            }
             // fall through to normal error handling below
         }
     }
@@ -146,7 +194,7 @@ async function http(
 async function GET<T>(
     path: string,
     config: { options?: RequestInit; receiveRawBody?: boolean; unwrapData?: boolean } = {},
-    connectionId?: string
+    target?: ConnectionTarget
 ) {
     const { options, receiveRawBody, unwrapData } = config
     const init = {
@@ -155,7 +203,7 @@ async function GET<T>(
         __parseResponse: !receiveRawBody,
         __unwrapData: typeof unwrapData === 'boolean' ? unwrapData : true,
     }
-    return (await http(path, init, connectionId)) as T
+    return (await http(path, init, target)) as T
 }
 
 async function POST<T>(
@@ -165,7 +213,7 @@ async function POST<T>(
         receiveRawBody?: boolean
         unwrapData?: boolean
     } = {},
-    connectionId?: string
+    target?: ConnectionTarget
 ) {
     const { options, receiveRawBody, unwrapData } = config
     const init = {
@@ -174,7 +222,7 @@ async function POST<T>(
         __parseResponse: !receiveRawBody,
         __unwrapData: typeof unwrapData === 'boolean' ? unwrapData : true,
     }
-    return (await http(path, init, connectionId)) as T
+    return (await http(path, init, target)) as T
 }
 
 async function PUT<T>(
@@ -184,7 +232,7 @@ async function PUT<T>(
         receiveRawBody?: boolean
         unwrapData?: boolean
     } = {},
-    connectionId?: string
+    target?: ConnectionTarget
 ) {
     const { options, receiveRawBody, unwrapData } = config
     const init = {
@@ -193,7 +241,7 @@ async function PUT<T>(
         __parseResponse: !receiveRawBody,
         __unwrapData: typeof unwrapData === 'boolean' ? unwrapData : true,
     }
-    return (await http(path, init, connectionId)) as T
+    return (await http(path, init, target)) as T
 }
 
 async function PATCH<T>(
@@ -203,7 +251,7 @@ async function PATCH<T>(
         receiveRawBody?: boolean
         unwrapData?: boolean
     } = {},
-    connectionId?: string
+    target?: ConnectionTarget
 ) {
     const { options, receiveRawBody, unwrapData } = config
     const init = {
@@ -212,13 +260,13 @@ async function PATCH<T>(
         __parseResponse: !receiveRawBody,
         __unwrapData: typeof unwrapData === 'boolean' ? unwrapData : true,
     }
-    return (await http(path, init, connectionId)) as T
+    return (await http(path, init, target)) as T
 }
 
 async function DELETE<T>(
     path: string,
     config: { options?: RequestInit; receiveRawBody?: boolean; unwrapData?: boolean } = {},
-    connectionId?: string
+    target?: ConnectionTarget
 ) {
     const { options, receiveRawBody, unwrapData } = config
     const init = {
@@ -227,7 +275,7 @@ async function DELETE<T>(
         __parseResponse: !receiveRawBody,
         __unwrapData: typeof unwrapData === 'boolean' ? unwrapData : true,
     }
-    return (await http(path, init, connectionId)) as T
+    return (await http(path, init, target)) as T
 }
 
 export default {

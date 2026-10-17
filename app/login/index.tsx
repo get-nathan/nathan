@@ -1,10 +1,16 @@
 import { fetchUser } from '@/api/queries/general'
-import { fetchProject, fetchProjects } from '@/api/queries/project'
+import { fetchProjects } from '@/api/queries/project'
 import Text from '@/components/base/Text'
-import { MfaCancelledError, loginWithMfaPrompt } from '@/lib/auth'
-import { invalidateCurrentConnection, queryClient } from '@/lib/query'
+import {
+    MfaCancelledError,
+    NOT_N8N_MESSAGE,
+    fetchWithRetry,
+    isJsonResponse,
+    loginWithMfaPrompt,
+} from '@/lib/auth'
+import { queryClient } from '@/lib/query'
 import { useStore } from '@/store/default'
-import { usePersistedStore } from '@/store/persisted'
+import { type Connection, usePersistedStore } from '@/store/persisted'
 import { COLORS } from '@/theme/colors'
 import { Ionicons } from '@expo/vector-icons'
 import { useMutation } from '@tanstack/react-query'
@@ -112,10 +118,6 @@ export default function LoginScreen() {
     const validateAuth = useCallback(
         async ({ url, email, password }: { url: string; email: string; password: string }) => {
             try {
-                console.log('[validateAuth] url', url)
-                console.log('[validateAuth] email', email)
-                console.log('[validateAuth] password', password)
-
                 const { browserId, n8nAuthValue, userId } = await loginWithMfaPrompt(
                     url,
                     email,
@@ -123,7 +125,7 @@ export default function LoginScreen() {
                 )
 
                 // get instance id to build unique userId-instanceId key
-                const settingsRes = await fetch(`${url}/rest/settings`, {
+                const settingsRes = await fetchWithRetry(`${url}/rest/settings`, {
                     method: 'GET',
                     headers: {
                         'Accept': 'application/json, text/plain, */*',
@@ -134,12 +136,15 @@ export default function LoginScreen() {
                     },
                 })
 
+                if (!isJsonResponse(settingsRes)) {
+                    throw new Error(NOT_N8N_MESSAGE)
+                }
+
                 if (!settingsRes.ok) {
                     throw new Error('Invalid credentials')
                 }
 
                 const settingsData = await settingsRes.json()
-                console.log('[validateAuth] settingsData', JSON.stringify(settingsData, null, 2))
 
                 return {
                     browserId,
@@ -148,8 +153,6 @@ export default function LoginScreen() {
                     instanceId: settingsData.data.instanceId,
                 }
             } catch (error) {
-                console.error('[validateAuth] error', error)
-
                 if (error instanceof MfaCancelledError) {
                     // User cancelled MFA, don't show error
                     return undefined
@@ -191,13 +194,14 @@ export default function LoginScreen() {
                 throw new Error('URL_REQUIRES_CLOUD_MODE')
             }
 
-            console.log('[handleLogin] sanitizedUrl', sanitizedUrl)
-
             const validatedAuth = await validateAuth({ url: sanitizedUrl, email, password })
 
-            console.log('[handleLogin] validatedAuth', validatedAuth)
+            // the user cancelled the MFA prompt
+            if (!validatedAuth) {
+                return { success: false }
+            }
 
-            if (!validatedAuth || !validatedAuth.n8nAuthValue || !validatedAuth.browserId) {
+            if (!validatedAuth.n8nAuthValue || !validatedAuth.browserId) {
                 throw new Error('Invalid response from N8N')
             }
 
@@ -205,72 +209,58 @@ export default function LoginScreen() {
                 throw new Error('Could not get user ID')
             }
 
-            if (connections.find((c) => c.id === validatedAuth.userId)) {
+            const connectionId: string = validatedAuth.userId
+
+            if (usePersistedStore.getState().connections.some((c) => c.id === connectionId)) {
                 throw new Error('You are already connected to this instance')
             }
 
-            invalidateCurrentConnection()
-
-            useStore.setState({
-                currentClient: {
-                    browserId: validatedAuth.browserId,
-                    authToken: validatedAuth.n8nAuthValue,
-                },
-            })
-
-            addConnection({
-                id: validatedAuth.userId,
+            const connection: Connection = {
+                id: connectionId,
                 url: sanitizedUrl,
                 email,
                 password,
                 currentProjectId: null,
                 isCloud,
-            })
-            switchConnection({ connectionId: validatedAuth.userId })
-
-            const projectsRes = await fetchProjects()
-
-            console.log('[handleLogin] projectsRes', JSON.stringify(projectsRes, null, 2))
-
-            await queryClient.prefetchQuery({
-                queryKey: ['projects'],
-                queryFn: () => projectsRes,
-            })
-
-            const firstProject = projectsRes.find((project) => project.type === 'personal')
-
-            if (!firstProject) {
-                throw new Error('Could not get first project')
             }
 
-            await queryClient.prefetchQuery({
-                queryKey: ['users', validatedAuth.userId],
-                queryFn: async () => await fetchUser(),
+            // load everything home needs against the new connection before saving it,
+            // so a failure here leaves no half-added connection behind
+            useStore.getState().setSession(connectionId, {
+                browserId: validatedAuth.browserId,
+                authToken: validatedAuth.n8nAuthValue,
             })
 
-            await queryClient.prefetchQuery({
-                queryKey: ['projects', firstProject.id],
-                queryFn: async () => await fetchProject(firstProject.id),
-            })
+            let personalProjectId: string
+            try {
+                const [projects, user] = await Promise.all([
+                    fetchProjects({ connection }),
+                    fetchUser({ connection }),
+                ])
 
-            usePersistedStore.setState((state) => ({
-                connections: state.connections.map((connection) => ({
-                    ...connection,
-                    currentProjectId:
-                        connection.id === validatedAuth.userId
-                            ? firstProject.id
-                            : connection.currentProjectId,
-                })),
-                currentConnection: {
-                    ...state.currentConnection!,
-                    currentProjectId: firstProject.id,
-                },
-            }))
+                const personalProject = projects.find((project) => project.type === 'personal')
+                if (!personalProject) {
+                    throw new Error('Could not get first project')
+                }
+                personalProjectId = personalProject.id
+
+                // seed the queries home reads
+                queryClient.setQueryData([connectionId, 'projects'], projects)
+                queryClient.setQueryData([connectionId, 'user'], user)
+            } catch (error) {
+                useStore.getState().clearSession(connectionId)
+                throw error
+            }
+
+            addConnection({ ...connection, currentProjectId: personalProjectId })
+            switchConnection({ connectionId })
 
             return { success: true }
         },
-        onSuccess: () => {
-            if (connections.length === 1) {
+        onSuccess: ({ success }) => {
+            if (!success) return
+
+            if (usePersistedStore.getState().connections.length === 1) {
                 registerPlacement({
                     placement: 'SuccessfulLogin',
                 }).catch(() => null)
@@ -279,8 +269,6 @@ export default function LoginScreen() {
             router.dismissTo('/')
         },
         onError: (error: Error) => {
-            console.error('[handleLogin] error', error)
-
             if (error.message === 'URL_REQUIRES_SELF_HOSTED_MODE') {
                 Alert.alert(
                     'Invalid Cloud URL',
@@ -311,8 +299,17 @@ export default function LoginScreen() {
         },
     })
 
+    // the keyboard's submit key skips the disabled button, and the mutation's pending state
+    // only updates on the next render, so a ref guards against a second login
+    const isSubmittingRef = useRef(false)
     const handleLogin = useCallback(() => {
-        loginMutation.mutate()
+        if (isSubmittingRef.current || loginMutation.isPending) return
+        isSubmittingRef.current = true
+        loginMutation.mutate(undefined, {
+            onSettled: () => {
+                isSubmittingRef.current = false
+            },
+        })
     }, [loginMutation])
 
     // biome-ignore lint/correctness/useExhaustiveDependencies: <explanation>

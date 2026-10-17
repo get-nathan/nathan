@@ -1,6 +1,8 @@
 import { fetchExecutions } from '@/api/queries/execution'
+import { EXEUCTION_STATUS_COLORS } from '@/lib/constants'
 import { formatDate } from '@/lib/format'
 import type { WorkflowSummary } from '@/lib/types'
+import { useCurrentConnectionId } from '@/store/persisted'
 import { COLORS } from '@/theme/colors'
 import { Entypo } from '@expo/vector-icons'
 import { useQuery } from '@tanstack/react-query'
@@ -15,9 +17,10 @@ export default function WorkflowCard({
     onPress,
 }: { workflow: WorkflowSummary; onPress?: () => void }) {
     const { width: windowWidth } = useWindowDimensions()
+    const connectionId = useCurrentConnectionId()
 
     const lastWorkflowExecutionsQuery = useQuery({
-        queryKey: ['workflows', workflow.id, 'executions', 'last'],
+        queryKey: [connectionId, 'workflows', workflow.id, 'executions', 'last'],
         queryFn: async () => {
             const executions = await fetchExecutions({
                 filter: {
@@ -200,9 +203,8 @@ export default function WorkflowCard({
                             height: 12,
                             borderRadius: 6,
                             backgroundColor:
-                                lastWorkflowExecution.status === 'success'
-                                    ? COLORS.success
-                                    : COLORS.info,
+                                EXEUCTION_STATUS_COLORS[lastWorkflowExecution.status] ??
+                                COLORS.textMuted,
                         }}
                     />
                 )}

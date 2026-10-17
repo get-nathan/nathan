@@ -1,5 +1,5 @@
 import { createCredential } from '@/api/mutations/credential'
-import { fetchCredentialSchema } from '@/api/queries/credential'
+import { fetchCredentialSchema, invalidateCredentialLists } from '@/api/queries/credential'
 import CredentialForm, {
     computeRequiredPropertiesFilled,
     isOAuthCredentialType,
@@ -8,7 +8,7 @@ import CredentialForm, {
 import buildPlaceholder from '@/components/base/Placeholder'
 import { useSearchParams } from '@/lib/hooks'
 import { applyDefaults } from '@/lib/n8n/credentials'
-import { queryClient } from '@/lib/query'
+import { usePersistedStore } from '@/store/persisted'
 import { COLORS } from '@/theme/colors'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import * as Haptics from 'expo-haptics'
@@ -21,9 +21,10 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 export default function AddCredentialScreen() {
     const { schema } = useSearchParams<{ schema: string; workflowId: string }>()
     const navigation = useNavigation()
+    const currentConnection = usePersistedStore((state) => state.currentConnection)
 
     const schemaQuery = useQuery({
-        queryKey: ['credential-schema'],
+        queryKey: [currentConnection?.id, 'credential-schema'],
         queryFn: fetchCredentialSchema,
     })
 
@@ -56,17 +57,23 @@ export default function AddCredentialScreen() {
         if (!schema || !schemaQuery.data) return false
         const propsValid = computeRequiredPropertiesFilled(schemaQuery.data, schema, data)
         // server requires credential names to be 3-128 characters
-        return propsValid && name.trim().length >= 3 && !isOAuth
+        const trimmedName = name.trim()
+        return propsValid && trimmedName.length >= 3 && trimmedName.length <= 128 && !isOAuth
     }, [schema, schemaQuery.data, data, name, isOAuth])
 
     const createMutation = useMutation({
         mutationFn: async () => {
             const defs = schemaQuery.data!
             const pruned = pruneCredentialData(defs, schema!, data)
-            return await createCredential({ name: name.trim(), type: schema!, data: pruned })
+            return await createCredential({
+                name: name.trim(),
+                type: schema!,
+                data: pruned,
+                projectId: currentConnection?.currentProjectId ?? undefined,
+            })
         },
         onSuccess: () => {
-            queryClient.resetQueries({ queryKey: ['credentials'] })
+            invalidateCredentialLists(currentConnection?.id)
             router.back()
         },
         onError: (error: any) => {
@@ -132,6 +139,9 @@ export default function AddCredentialScreen() {
                                     color: COLORS.text,
                                 }}
                             />
+                            <Text style={{ fontSize: 12, color: COLORS.textMuted }}>
+                                Between 3 and 128 characters.
+                            </Text>
                         </View>
 
                         <CredentialForm

@@ -1,6 +1,6 @@
 import { fetchUser } from '@/api/queries/general'
 import { fetchProjects } from '@/api/queries/project'
-import { fetchWorkflows } from '@/api/queries/workflow'
+import { fetchProjectWorkflows } from '@/api/queries/workflow'
 import InsightsCard from '@/components/InsightsCard'
 import WorkflowCard from '@/components/WorkflowCard'
 import { HeaderTouchableOpacity } from '@/components/base/HeaderTouchableOpacity'
@@ -50,34 +50,27 @@ export default function HomeScreen() {
     const removeConnection = usePersistedStore((state) => state.removeConnection)
     const switchConnection = usePersistedStore((state) => state.switchConnection)
 
+    // every connection is queried for the connection menu; only the current one can ask for an
+    // MFA code, the others fail quietly and offer "Switch to Connection" instead
     const usersQueries = useQueries({
         queries: connections.map((connection) => ({
-            queryKey: ['users', connection.id],
-            queryFn: async () => {
-                const user = await fetchUser({ connectionId: connection.id })
-                return user
-            },
-            enabled: !!connection,
+            queryKey: [connection.id, 'user'],
+            queryFn: async () => await fetchUser({ connection: connection.id }),
+            meta: { targetsConnection: true },
         })),
     })
 
     const usersProjectsQuery = useQueries({
         queries: connections.map((connection) => ({
-            queryKey: ['users', connection.id, 'projects'],
-            queryFn: async () => {
-                const projects = await fetchProjects({ connectionId: connection.id })
-                return {
-                    connectionId: connection.id,
-                    projects: projects,
-                }
-            },
-            enabled: !!connection.id,
+            queryKey: [connection.id, 'projects'],
+            queryFn: async () => await fetchProjects({ connection: connection.id }),
+            meta: { targetsConnection: true },
         })),
     })
 
     const projectWorkflowsQuery = useQuery({
-        queryKey: ['projects', currentProjectId, 'workflows'],
-        queryFn: () => fetchWorkflows({ filter: { projectId: currentProjectId } }),
+        queryKey: [currentConnection?.id, 'projects', currentProjectId, 'workflows'],
+        queryFn: () => fetchProjectWorkflows(currentProjectId!),
         enabled: !!currentProjectId,
     })
 
@@ -95,8 +88,8 @@ export default function HomeScreen() {
     }, [currentUserQuery?.data])
 
     const currentUserProjects = useMemo(() => {
-        return currentProjectsQuery?.data?.projects || []
-    }, [currentProjectsQuery?.data?.projects])
+        return currentProjectsQuery?.data || []
+    }, [currentProjectsQuery?.data])
 
     const currentProject = useMemo(() => {
         if (!currentProjectId || !currentUserProjects || currentUserProjects.length === 0)
@@ -111,51 +104,35 @@ export default function HomeScreen() {
     const canShowHomeEmptyLabel = useElapsedTimeout()
 
     useEffect(() => {
-        // this is needed on first login, and when switching connections (not accounts/teams/workspaces)
-        // to pick a projectId from the received ones
-        // console.log('currentProjectId', currentProjectId)
-        if (!currentProjectId && currentUserProjects?.length > 0) {
-            switchConnection({
-                connectionId: currentUser?.id!,
-                projectId: currentUserProjects[0].id,
-            })
-        }
+        if (!currentConnection?.id || currentUserProjects.length === 0) return
 
-        // sets a new project if the user lost access to the current one
-        if (
-            currentProject &&
-            !currentUserProjects?.find((project) => project.id === currentProjectId)
-        ) {
-            for (const project of currentUserProjects) {
-                switchConnection({ connectionId: currentConnection?.id!, projectId: project.id })
-                break
-            }
+        // pick a project when the connection has none yet, or when the user lost access to the
+        // current one; the personal project is the one every user has
+        const hasCurrentProject =
+            !!currentProjectId && currentUserProjects.some((p) => p.id === currentProjectId)
+        if (!hasCurrentProject) {
+            const fallbackProject =
+                currentUserProjects.find((p) => p.type === 'personal') ?? currentUserProjects[0]
+            switchConnection({ connectionId: currentConnection.id, projectId: fallbackProject.id })
         }
-    }, [
-        currentProjectId,
-        currentUserProjects,
-        currentUser,
-        switchConnection,
-        currentProject,
-        currentConnection?.id,
-    ])
+    }, [currentProjectId, currentUserProjects, switchConnection, currentConnection?.id])
 
     const latestWorkflows = useMemo(() => {
-        if (!projectWorkflowsQuery.data?.data) return []
+        if (!projectWorkflowsQuery.data) return []
 
         if (windowWidth < 744) {
-            return projectWorkflowsQuery.data.data.slice(0, 5)
+            return projectWorkflowsQuery.data.slice(0, 5)
         }
 
         if (windowWidth < 1024) {
-            return projectWorkflowsQuery.data.data.slice(0, 8)
+            return projectWorkflowsQuery.data.slice(0, 8)
         }
 
         if (windowWidth < 1280) {
-            return projectWorkflowsQuery.data.data.slice(0, 11)
+            return projectWorkflowsQuery.data.slice(0, 11)
         }
 
-        return projectWorkflowsQuery.data.data.slice(0, 14)
+        return projectWorkflowsQuery.data.slice(0, 14)
     }, [projectWorkflowsQuery.data, windowWidth])
 
     const cardWidth = useMemo(() => {
@@ -332,7 +309,7 @@ export default function HomeScreen() {
         return connections.map((connection, index) => ({
             connectionId: connection.id,
             title: usersQueries[index]?.data?.email || connection.email || 'Unknown',
-            projects: usersProjectsQuery[index]?.data?.projects || [],
+            projects: usersProjectsQuery[index]?.data || [],
         }))
     }, [connections, usersQueries, usersProjectsQuery])
 
@@ -467,6 +444,19 @@ export default function HomeScreen() {
                                             : 'smallcircle.filled.circle',
                                 })) || []),
 
+                                // projects of other connections may not load (e.g. they need an
+                                // MFA code), so offer switching to the connection itself
+                                ...(connectionItem.projects.length === 0 &&
+                                connectionItem.connectionId !== currentConnection?.id
+                                    ? [
+                                          {
+                                              title: 'Switch to Connection',
+                                              systemIcon: 'arrow.right.circle',
+                                              destructive: false,
+                                          },
+                                      ]
+                                    : []),
+
                                 {
                                     title: 'Remove Connection',
                                     systemIcon: 'trash',
@@ -493,6 +483,14 @@ export default function HomeScreen() {
                             const connectionId = selectedConnection?.connectionId
                             confirmRemoveConnection(connectionId)
 
+                            return
+                        }
+
+                        if (e.nativeEvent.name === 'Switch to Connection') {
+                            const [userPath] = e.nativeEvent.indexPath ?? [e.nativeEvent.index]
+                            const selectedConnection = headerConnectionItems[userPath]
+                            if (!selectedConnection) return
+                            switchConnection({ connectionId: selectedConnection.connectionId })
                             return
                         }
 

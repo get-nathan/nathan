@@ -1,4 +1,5 @@
 import client from '@/lib/n8n/client'
+import { queryClient } from '@/lib/query'
 import type { Credential, CredentialDefinition } from '@/lib/types'
 
 export async function fetchCredentials(params?: {
@@ -45,5 +46,15 @@ export async function deleteCredential(id: string) {
 export async function fetchCredentialSchema() {
     return await client.get<CredentialDefinition[]>('/types/credentials.json', {
         unwrapData: false,
+    })
+}
+
+// Refreshes every list a credential shows up in: the credentials screen and each workflow's
+// credentials (`[connectionId, 'workflows', workflowId, 'credentials']`)
+export function invalidateCredentialLists(connectionId: string | undefined) {
+    queryClient.invalidateQueries({ queryKey: [connectionId, 'credentials'], exact: true })
+    queryClient.invalidateQueries({
+        queryKey: [connectionId, 'workflows'],
+        predicate: (query) => query.queryKey[3] === 'credentials',
     })
 }

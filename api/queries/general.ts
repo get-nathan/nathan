@@ -1,4 +1,4 @@
-import client from '@/lib/n8n/client'
+import client, { type ConnectionTarget } from '@/lib/n8n/client'
 import type {
     ApiKey,
     CommunityNodeType,
@@ -13,8 +13,8 @@ import type {
 } from '@/lib/types'
 import type { Settings } from '@/types/settings'
 
-export async function fetchUser({ connectionId }: { connectionId?: string } = {}) {
-    return await client.get<User>('/rest/login', undefined, connectionId)
+export async function fetchUser({ connection }: { connection?: ConnectionTarget } = {}) {
+    return await client.get<User>('/rest/login', undefined, connection)
 }
 
 export async function fetchModuleSettings() {

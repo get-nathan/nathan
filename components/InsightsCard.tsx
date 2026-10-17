@@ -1,6 +1,7 @@
 import { fetchInsightsSummary } from '@/api/queries/general'
 import { formatDurationShort, formatNumber } from '@/lib/format'
 import type { DateRangeKey } from '@/lib/types'
+import { useCurrentConnectionId } from '@/store/persisted'
 import { COLORS } from '@/theme/colors'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
@@ -8,8 +9,9 @@ import { View } from 'react-native'
 import Text from './base/Text'
 
 export default function InsightsCard({ dateRange = 'week' as DateRangeKey }) {
+    const connectionId = useCurrentConnectionId()
     const query = useQuery({
-        queryKey: ['insights', 'summary', dateRange],
+        queryKey: [connectionId, 'insights', 'summary', dateRange],
         queryFn: async () => await fetchInsightsSummary(dateRange),
     })
 

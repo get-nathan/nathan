@@ -1,8 +1,9 @@
 import { fetchCredentials } from '@/api/queries/credential'
 import { HeaderTouchableOpacity } from '@/components/base/HeaderTouchableOpacity'
-import buildPlaceholder from '@/components/base/Placeholder'
+import buildPlaceholder, { buildErrorLabel } from '@/components/base/Placeholder'
 import RefreshControl from '@/components/base/RefreshControl'
 import { useFlashlistProps } from '@/lib/hooks'
+import { useCurrentConnectionId } from '@/store/persisted'
 import { COLORS } from '@/theme/colors'
 import { Ionicons } from '@expo/vector-icons'
 import { FlashList } from '@shopify/flash-list'
@@ -17,9 +18,10 @@ export default function CredentialsScreen() {
     const navigation = useNavigation()
     const [requestedCount, setRequestedCount] = useState(100)
     const [searchString, setSearchString] = useState('')
+    const connectionId = useCurrentConnectionId()
 
     const credentialsQuery = useQuery({
-        queryKey: ['credentials'],
+        queryKey: [connectionId, 'credentials'],
         queryFn: async () => {
             const credentials = await fetchCredentials()
             return credentials
@@ -49,10 +51,10 @@ export default function CredentialsScreen() {
             hasData: filteredCredentials.length > 0,
             emptyLabel: 'No credentials found',
             isError: credentialsQuery.isError,
-            errorLabel:
-                'Failed to fetch credentials' + credentialsQuery.error?.message
-                    ? `(${credentialsQuery.error?.message})`
-                    : '',
+            errorLabel: buildErrorLabel(
+                'Failed to fetch credentials',
+                credentialsQuery.error?.message
+            ),
         })
     }, [
         filteredCredentials.length,

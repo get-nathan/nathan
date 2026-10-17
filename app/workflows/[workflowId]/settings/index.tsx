@@ -6,49 +6,90 @@ import InfoRow from '@/components/base/InfoRow'
 import buildPlaceholder from '@/components/base/Placeholder'
 import RefreshControl from '@/components/base/RefreshControl'
 import { useSearchParams } from '@/lib/hooks'
+import { queryClient } from '@/lib/query'
+import type { WorkflowDetailed } from '@/lib/types'
+import { useCurrentConnectionId } from '@/store/persisted'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { Alert, ScrollView, View } from 'react-native'
 
+// the web editor stores 'DEFAULT' for "use the instance default"; we store nothing instead,
+// and treat both as the default when reading
+const DEFAULT_VALUE = 'DEFAULT'
+
+function isDefault(value: unknown) {
+    return value === undefined || value === null || value === DEFAULT_VALUE
+}
+
+function saveLabel(save: boolean | undefined) {
+    return save === false ? 'Do not save' : 'Save'
+}
+
+function formatTimeout(seconds: number) {
+    if (seconds % 3600 === 0) return `${seconds / 3600} hour${seconds === 3600 ? '' : 's'}`
+    if (seconds % 60 === 0) return `${seconds / 60} minute${seconds === 60 ? '' : 's'}`
+    return `${seconds} seconds`
+}
+
 export default function SettingsIndexScreen() {
     const { workflowId } = useSearchParams<{ workflowId: string }>()
+    const connectionId = useCurrentConnectionId()
+    const workflowQueryKey = [connectionId, 'workflows', workflowId]
 
     const workflowQuery = useQuery({
-        queryKey: ['workflows', workflowId],
+        queryKey: workflowQueryKey,
         queryFn: async () => await fetchWorkflow(workflowId),
         enabled: !!workflowId,
     })
 
     const instanceSettingsQuery = useQuery({
-        queryKey: ['settings'],
+        queryKey: [connectionId, 'settings'],
         queryFn: async () => await fetchSettings(),
     })
 
     const timezonesQuery = useQuery({
-        queryKey: ['timezones'],
+        queryKey: [connectionId, 'timezones'],
         queryFn: async () => await fetchTimezones(),
     })
 
     const updateWorkflowSettingsMutation = useMutation({
-        mutationFn: async (updatedSettings: Record<string, unknown>): Promise<void> => {
+        mutationFn: async (updatedSettings: Record<string, unknown>) => {
+            // read the latest cached settings, not the ones from the last render
+            const cached = queryClient.getQueryData<WorkflowDetailed>(workflowQueryKey)
             const updatedSettingsObject = {
-                ...workflow?.settings,
+                ...(cached?.settings ?? {}),
                 ...updatedSettings,
             }
-
-            console.log(JSON.stringify(updatedSettingsObject, null, 2))
 
             await updateWorkflow(workflowId, {
                 settings: updatedSettingsObject,
             })
+
+            return updatedSettingsObject
         },
-        onSuccess: () => {
+        onSuccess: (updatedSettingsObject) => {
+            // update the cache right away, so the next change builds on this one
+            queryClient.setQueryData<WorkflowDetailed>(workflowQueryKey, (old) =>
+                old
+                    ? { ...old, settings: updatedSettingsObject as WorkflowDetailed['settings'] }
+                    : old
+            )
             workflowQuery.refetch()
         },
         onError: (error) => {
             Alert.alert('Error', error.message)
         },
     })
+
+    // pickers are disabled while saving, so quick changes don't overwrite each other
+    const isSaving = updateWorkflowSettingsMutation.isPending
+
+    // "Default" removes the setting; JSON drops undefined keys
+    const updateSetting = (key: string, value: unknown) => {
+        updateWorkflowSettingsMutation.mutate({
+            [key]: value === DEFAULT_VALUE ? undefined : value,
+        })
+    }
 
     const workflow = useMemo(() => {
         return workflowQuery.data
@@ -66,6 +107,20 @@ export default function SettingsIndexScreen() {
         return settings?.timezone
     }, [settings])
 
+    // the instance's own defaults, shown next to "Default"
+    const defaultSaveError = saveLabel(
+        settings?.saveDataErrorExecution === undefined
+            ? undefined
+            : settings.saveDataErrorExecution === 'all'
+    )
+    const defaultSaveSuccess = saveLabel(
+        settings?.saveDataSuccessExecution === undefined
+            ? undefined
+            : settings.saveDataSuccessExecution === 'all'
+    )
+    const defaultSaveManual = saveLabel(settings?.saveManualExecutions)
+    const defaultSaveProgress = saveLabel(settings?.saveExecutionProgress)
+
     const Placeholder = useMemo(() => {
         return buildPlaceholder({
             isLoading: workflowQuery.isLoading,
@@ -82,6 +137,10 @@ export default function SettingsIndexScreen() {
     if (Placeholder || !workflow) {
         return Placeholder
     }
+
+    // older workflows can have no settings at all
+    const workflowSettings: Partial<WorkflowDetailed['settings']> = workflow.settings ?? {}
+    const executionTimeout = workflowSettings.executionTimeout
 
     return (
         <>
@@ -105,37 +164,37 @@ export default function SettingsIndexScreen() {
                     />
                     <InfoPickerRow
                         label="Execution Order"
+                        isLoading={isSaving}
                         options={[
                             {
                                 title: 'v1 (recommended)',
                                 value: 'v1',
                                 systemIcon: '1.circle',
-                                disabled: workflow.settings.executionOrder === 'v1',
+                                disabled: workflowSettings.executionOrder === 'v1',
                             },
                             {
                                 title: 'v0 (legacy)',
                                 value: 'v0',
                                 systemIcon: '0.circle',
-                                disabled: workflow.settings.executionOrder === 'v0',
+                                disabled: workflowSettings.executionOrder === 'v0',
                             },
                         ]}
                         displayValue={
-                            workflow.settings.executionOrder === 'v1'
+                            workflowSettings.executionOrder === 'v1'
                                 ? 'v1 (recommended)'
                                 : 'v0 (legacy)'
                         }
-                        onSelect={(value) => {
-                            updateWorkflowSettingsMutation.mutate({ executionOrder: value })
-                        }}
+                        onSelect={(value) => updateSetting('executionOrder', value)}
                     />
                     <InfoPickerRow
                         label="Timezone"
+                        isLoading={isSaving}
                         options={[
                             {
                                 title: `Default (${defaultTimezone})`,
-                                value: 'DEFAULT',
+                                value: DEFAULT_VALUE,
                                 systemIcon: 'checkmark.circle',
-                                disabled: workflow.settings.timezone === undefined,
+                                disabled: isDefault(workflowSettings.timezone),
                             },
                             ...(timezones
                                 ? Object.entries(timezones).map(([key, value]) => ({
@@ -146,164 +205,144 @@ export default function SettingsIndexScreen() {
                                 : []),
                         ]}
                         displayValue={
-                            workflow.settings.timezone && timezones?.[workflow.settings.timezone]
-                                ? timezones[workflow.settings.timezone]
-                                : `Default (${defaultTimezone})`
+                            isDefault(workflowSettings.timezone)
+                                ? `Default (${defaultTimezone})`
+                                : (timezones?.[workflowSettings.timezone!] ??
+                                  workflowSettings.timezone!)
                         }
-                        onSelect={(value) => {
-                            updateWorkflowSettingsMutation.mutate({ timezone: value })
-                        }}
+                        onSelect={(value) => updateSetting('timezone', value)}
                         isLight={true}
                         description="The timezone in which the workflow should run. Used by 'cron' node, for example."
                     />
                     <InfoPickerRow
                         label="Save failed executions"
+                        isLoading={isSaving}
                         options={[
                             {
-                                title: 'Default (Save)',
-                                value: 'DEFAULT',
+                                title: `Default (${defaultSaveError})`,
+                                value: DEFAULT_VALUE,
                                 systemIcon: 'checkmark.circle',
-                                disabled: workflow.settings.saveDataErrorExecution === undefined,
+                                disabled: isDefault(workflowSettings.saveDataErrorExecution),
                             },
                             {
                                 title: 'Save',
                                 value: 'all',
                                 systemIcon: 'checkmark.circle',
-                                disabled: workflow.settings.saveDataErrorExecution === 'all',
+                                disabled: workflowSettings.saveDataErrorExecution === 'all',
                             },
                             {
                                 title: 'Do not save',
                                 value: 'none',
                                 systemIcon: 'xmark.circle',
-                                disabled: workflow.settings.saveDataErrorExecution === 'none',
+                                disabled: workflowSettings.saveDataErrorExecution === 'none',
                             },
                         ]}
                         displayValue={
-                            workflow.settings.saveDataErrorExecution
-                                ? workflow.settings.saveDataErrorExecution === 'all'
-                                    ? 'Save'
-                                    : 'Do not save'
-                                : 'Default (Save)'
+                            isDefault(workflowSettings.saveDataErrorExecution)
+                                ? `Default (${defaultSaveError})`
+                                : saveLabel(workflowSettings.saveDataErrorExecution === 'all')
                         }
-                        onSelect={(value) => {
-                            updateWorkflowSettingsMutation.mutate({
-                                saveDataErrorExecution: value,
-                            })
-                        }}
+                        onSelect={(value) => updateSetting('saveDataErrorExecution', value)}
                         description="Whether to save data of executions that fail."
                     />
                     <InfoPickerRow
                         label="Save successful executions"
+                        isLoading={isSaving}
                         options={[
                             {
-                                title: 'Default (Save)',
-                                value: 'DEFAULT',
+                                title: `Default (${defaultSaveSuccess})`,
+                                value: DEFAULT_VALUE,
                                 systemIcon: 'checkmark.circle',
-                                disabled: workflow.settings.saveDataSuccessExecution === undefined,
+                                disabled: isDefault(workflowSettings.saveDataSuccessExecution),
                             },
                             {
                                 title: 'Save',
                                 value: 'all',
                                 systemIcon: 'checkmark.circle',
-                                disabled: workflow.settings.saveDataSuccessExecution === 'all',
+                                disabled: workflowSettings.saveDataSuccessExecution === 'all',
                             },
                             {
                                 title: 'Do not save',
                                 value: 'none',
                                 systemIcon: 'xmark.circle',
-                                disabled: workflow.settings.saveDataSuccessExecution === 'none',
+                                disabled: workflowSettings.saveDataSuccessExecution === 'none',
                             },
                         ]}
                         displayValue={
-                            workflow.settings.saveDataSuccessExecution
-                                ? workflow.settings.saveDataSuccessExecution === 'all'
-                                    ? 'Save'
-                                    : 'Do not save'
-                                : 'Default (Save)'
+                            isDefault(workflowSettings.saveDataSuccessExecution)
+                                ? `Default (${defaultSaveSuccess})`
+                                : saveLabel(workflowSettings.saveDataSuccessExecution === 'all')
                         }
-                        onSelect={(value) => {
-                            updateWorkflowSettingsMutation.mutate({
-                                saveDataSuccessExecution: value,
-                            })
-                        }}
+                        onSelect={(value) => updateSetting('saveDataSuccessExecution', value)}
                         isLight={true}
                         description="Whether to save data of executions that finish successfully."
                     />
                     <InfoPickerRow
                         label="Save manual executions"
+                        isLoading={isSaving}
                         options={[
                             {
-                                title: 'Default (Save)',
-                                value: 'DEFAULT',
+                                title: `Default (${defaultSaveManual})`,
+                                value: DEFAULT_VALUE,
                                 systemIcon: 'checkmark.circle',
-                                disabled: workflow.settings.saveManualExecutions === undefined,
+                                disabled: isDefault(workflowSettings.saveManualExecutions),
                             },
                             {
                                 title: 'Save',
                                 value: true,
                                 systemIcon: 'checkmark.circle',
-                                disabled: workflow.settings.saveManualExecutions === true,
+                                disabled: workflowSettings.saveManualExecutions === true,
                             },
                             {
                                 title: 'Do not save',
                                 value: false,
                                 systemIcon: 'xmark.circle',
-                                disabled: workflow.settings.saveManualExecutions === false,
+                                disabled: workflowSettings.saveManualExecutions === false,
                             },
                         ]}
                         displayValue={
-                            workflow.settings.saveManualExecutions !== undefined
-                                ? workflow.settings.saveManualExecutions
-                                    ? 'Save'
-                                    : 'Do not save'
-                                : 'Default (Save)'
+                            isDefault(workflowSettings.saveManualExecutions)
+                                ? `Default (${defaultSaveManual})`
+                                : saveLabel(workflowSettings.saveManualExecutions)
                         }
-                        onSelect={(value) => {
-                            updateWorkflowSettingsMutation.mutate({
-                                saveManualExecutions: value,
-                            })
-                        }}
+                        onSelect={(value) => updateSetting('saveManualExecutions', value)}
                         description="Whether to save data of executions that are started manually from the editor."
                     />
                     <InfoPickerRow
                         label="Save execution progress"
+                        isLoading={isSaving}
                         options={[
                             {
-                                title: 'Default (Save)',
-                                value: 'DEFAULT',
+                                title: `Default (${defaultSaveProgress})`,
+                                value: DEFAULT_VALUE,
                                 systemIcon: 'checkmark.circle',
-                                disabled: workflow.settings.saveExecutionProgress === undefined,
+                                disabled: isDefault(workflowSettings.saveExecutionProgress),
                             },
                             {
                                 title: 'Save',
                                 value: true,
                                 systemIcon: 'checkmark.circle',
-                                disabled: workflow.settings.saveExecutionProgress === true,
+                                disabled: workflowSettings.saveExecutionProgress === true,
                             },
                             {
                                 title: 'Do not save',
                                 value: false,
                                 systemIcon: 'xmark.circle',
-                                disabled: workflow.settings.saveExecutionProgress === false,
+                                disabled: workflowSettings.saveExecutionProgress === false,
                             },
                         ]}
                         displayValue={
-                            workflow.settings.saveExecutionProgress !== undefined
-                                ? workflow.settings.saveExecutionProgress
-                                    ? 'Save'
-                                    : 'Do not save'
-                                : 'Default (Save)'
+                            isDefault(workflowSettings.saveExecutionProgress)
+                                ? `Default (${defaultSaveProgress})`
+                                : saveLabel(workflowSettings.saveExecutionProgress)
                         }
-                        onSelect={(value) => {
-                            updateWorkflowSettingsMutation.mutate({
-                                saveExecutionProgress: value,
-                            })
-                        }}
+                        onSelect={(value) => updateSetting('saveExecutionProgress', value)}
                         isLight={true}
                         description="Whether to save data after each node execution. This allows you to resume from where execution stopped if there is an error, but may increase latency."
                     />
                     <InfoPickerRow
                         label="Timeout Workflow"
+                        isLoading={isSaving}
                         options={[
                             {
                                 title: 'Disabled',
@@ -362,17 +401,12 @@ export default function SettingsIndexScreen() {
                             },
                         ]}
                         displayValue={
-                            workflow.settings.executionTimeout
-                                ? workflow.settings.executionTimeout > 60
-                                    ? `${workflow.settings.executionTimeout / 60} minutes`
-                                    : `${workflow.settings.executionTimeout} seconds`
+                            // n8n stores -1 for a disabled timeout
+                            executionTimeout && executionTimeout > 0
+                                ? formatTimeout(executionTimeout)
                                 : 'Disabled'
                         }
-                        onSelect={(value) => {
-                            updateWorkflowSettingsMutation.mutate({
-                                executionTimeout: value,
-                            })
-                        }}
+                        onSelect={(value) => updateSetting('executionTimeout', value)}
                         description="Whether to cancel workflow execution after a defined time."
                     />
                 </View>

@@ -198,8 +198,10 @@ export interface ExecutionSummary {
     retryOf: string | null
     status: 'canceled' | 'crashed' | 'error' | 'new' | 'running' | 'success' | 'unknown' | 'waiting'
     createdAt: DateISO
-    startedAt: DateISO
-    stoppedAt: DateISO
+    // null while queued (`new`)
+    startedAt: DateISO | null
+    // null until the execution finishes
+    stoppedAt: DateISO | null
     waitTill: DateISO | null
     retrySuccessId: string | null
     annotation: { vote: unknown; tags: unknown[] }

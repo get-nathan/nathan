@@ -1,9 +1,10 @@
 import { fetchCredentialsForWorkflow, fetchWorkflow } from '@/api/queries/workflow'
 import CredentialRow from '@/components/CredentialRow'
 import { HeaderTouchableOpacity } from '@/components/base/HeaderTouchableOpacity'
-import buildPlaceholder from '@/components/base/Placeholder'
+import buildPlaceholder, { buildErrorLabel } from '@/components/base/Placeholder'
 import RefreshControl from '@/components/base/RefreshControl'
 import { useFlashlistProps, useSearchParams } from '@/lib/hooks'
+import { useCurrentConnectionId } from '@/store/persisted'
 import { COLORS } from '@/theme/colors'
 import { FontAwesome6 } from '@expo/vector-icons'
 import { FlashList } from '@shopify/flash-list'
@@ -19,9 +20,10 @@ export default function WorkflowCredentialsScreen() {
     const navigation = useNavigation()
     const [requestedCount, setRequestedCount] = useState(100)
     const [searchString, setSearchString] = useState('')
+    const connectionId = useCurrentConnectionId()
 
     const workflowQuery = useQuery({
-        queryKey: ['workflows', workflowId],
+        queryKey: [connectionId, 'workflows', workflowId],
         queryFn: async () => {
             const workflow = await fetchWorkflow(workflowId)
             return workflow
@@ -34,7 +36,7 @@ export default function WorkflowCredentialsScreen() {
     }, [workflowQuery.data])
 
     const availableCredentialsQuery = useQuery({
-        queryKey: ['workflows', workflowId, 'credentials'],
+        queryKey: [connectionId, 'workflows', workflowId, 'credentials'],
         queryFn: async () => {
             const credentials = await fetchCredentialsForWorkflow(workflowId)
             return credentials
@@ -45,8 +47,6 @@ export default function WorkflowCredentialsScreen() {
     const availableCredentials = useMemo(() => {
         return availableCredentialsQuery.data || []
     }, [availableCredentialsQuery.data])
-
-    console.log('availableCredentials', JSON.stringify(availableCredentials, null, 2))
 
     const workflowCredentials = useMemo(() => {
         return availableCredentials.filter((credential) =>
@@ -77,10 +77,7 @@ export default function WorkflowCredentialsScreen() {
             hasData: !!workflowQuery.data,
             emptyLabel: 'No workflow found',
             isError: workflowQuery.isError,
-            errorLabel:
-                'Failed to fetch workflow' + workflowQuery.error?.message
-                    ? `(${workflowQuery.error?.message})`
-                    : '',
+            errorLabel: buildErrorLabel('Failed to fetch workflow', workflowQuery.error?.message),
         })
 
         if (emptyWorkflow) {
@@ -92,10 +89,10 @@ export default function WorkflowCredentialsScreen() {
             hasData: filteredCredentials.length > 0,
             emptyLabel: 'This workflow does not use any credentials',
             isError: availableCredentialsQuery.isError,
-            errorLabel:
-                'Failed to fetch credentials' + availableCredentialsQuery.error?.message
-                    ? `(${availableCredentialsQuery.error?.message})`
-                    : '',
+            errorLabel: buildErrorLabel(
+                'Failed to fetch credentials',
+                availableCredentialsQuery.error?.message
+            ),
         })
         return emptyCredentials
     }, [
