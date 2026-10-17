@@ -7,8 +7,6 @@ export default function WorkflowWidgetMessage() {
     const { registerPlacement } = usePlacement()
     const { subscriptionStatus } = useUser()
 
-    return null
-
     if (subscriptionStatus.status !== 'INACTIVE') {
         return null
     }

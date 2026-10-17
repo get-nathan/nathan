@@ -328,6 +328,14 @@ export default function HomeScreen() {
         ]
     }, [connections, currentConnection?.id])
 
+    const headerConnectionItems = useMemo(() => {
+        return connections.map((connection, index) => ({
+            connectionId: connection.id,
+            title: usersQueries[index]?.data?.email || connection.email || 'Unknown',
+            projects: usersProjectsQuery[index]?.data?.projects || [],
+        }))
+    }, [connections, usersQueries, usersProjectsQuery])
+
     const HomePlaceholder = useMemo(() => {
         const isCurrentContextLoading =
             !!currentConnection &&
@@ -392,7 +400,11 @@ export default function HomeScreen() {
                                 return
                             }
 
-                            const [connectionPath] = e.nativeEvent.indexPath
+                            // Android omits indexPath for top-level items; they carry
+                            // their root position in `index` instead
+                            const [connectionPath] = e.nativeEvent.indexPath ?? [
+                                e.nativeEvent.index,
+                            ]
                             const selectedConnection = connections[connectionPath]
                             if (!selectedConnection) return
                             switchConnection({
@@ -420,37 +432,40 @@ export default function HomeScreen() {
 
         navigation.setOptions({
             headerShown: true,
-            title: currentProject?.type === 'personal' ? 'Personal' : currentProject?.name,
+            title:
+                currentProject?.type === 'personal'
+                    ? currentProject?.name
+                          .split(' <')[0]
+                          .replaceAll('<', '')
+                          .replaceAll('>', '') // default name is in `Name <email>` format
+                    : currentProject?.name,
             headerLargeTitle: true,
             headerLeft: () => (
                 <ContextMenu
                     dropdownMenuMode={true}
                     actions={[
-                        ...usersQueries.map((u) => ({
-                            title: u.data?.email || 'Unknown',
+                        ...headerConnectionItems.map((connectionItem) => ({
+                            title: connectionItem.title,
                             inlineChildren: true,
                             actions: [
-                                ...(usersProjectsQuery
-                                    .filter((p) => p.data)
-                                    .filter((p) => p.data!.connectionId === u.data?.id)
-                                    .map((p) => p.data!.projects)
-                                    .flatMap((projects) =>
-                                        projects.map((project) => ({
-                                            title:
-                                                project.type === 'personal'
-                                                    ? 'Personal'
-                                                    : project.name,
-                                            subtitle:
-                                                project.type === 'personal'
-                                                    ? project.name
-                                                          .split(' <')[0]
-                                                          .replaceAll('<', '')
-                                                          .replaceAll('>', '') // default name is in `Name <email>` format
-                                                    : project.description || undefined,
-                                            destructive: false,
-                                            systemIcon: 'smallcircle.filled.circle',
-                                        }))
-                                    ) || []),
+                                ...(connectionItem.projects.map((project) => ({
+                                    title:
+                                        project.type === 'personal'
+                                            ? project.name
+                                                  .split(' <')[0]
+                                                  .replaceAll('<', '')
+                                                  .replaceAll('>', '') // default name is in `Name <email>` format
+                                            : project.name,
+                                    subtitle:
+                                        project.type === 'personal'
+                                            ? 'Personal'
+                                            : project.description || undefined,
+                                    destructive: false,
+                                    systemIcon:
+                                        project.id === currentProject?.id
+                                            ? 'circle.fill'
+                                            : 'smallcircle.filled.circle',
+                                })) || []),
 
                                 {
                                     title: 'Remove Connection',
@@ -472,9 +487,10 @@ export default function HomeScreen() {
                     ]}
                     onPress={(e) => {
                         if (e.nativeEvent.name === 'Remove Connection') {
-                            const [userPath] = e.nativeEvent.indexPath // [userPath, actionPath]
+                            const [userPath] = e.nativeEvent.indexPath ?? [e.nativeEvent.index] // [userPath, actionPath]
                             // we can  use the same index because they get displayed in the same order
-                            const connectionId = usersQueries[userPath].data?.id
+                            const selectedConnection = headerConnectionItems[userPath]
+                            const connectionId = selectedConnection?.connectionId
                             confirmRemoveConnection(connectionId)
 
                             return
@@ -490,14 +506,15 @@ export default function HomeScreen() {
                             return
                         }
 
-                        const [userPath, projectPath] = e.nativeEvent.indexPath
-                        const selectedUser = usersQueries[userPath].data
-                        const selectedProject =
-                            usersProjectsQuery[userPath].data?.projects.at(projectPath)
-                        if (!selectedProject || !selectedUser) return
+                        const [userPath, projectPath] = e.nativeEvent.indexPath ?? [
+                            e.nativeEvent.index,
+                        ]
+                        const selectedConnection = headerConnectionItems[userPath]
+                        const selectedProject = selectedConnection?.projects[projectPath]
+                        if (!selectedProject || !selectedConnection) return
 
                         switchConnection({
-                            connectionId: selectedUser.id,
+                            connectionId: selectedConnection.connectionId,
                             projectId: selectedProject.id,
                         })
                     }}
@@ -655,14 +672,13 @@ export default function HomeScreen() {
         currentConnection?.id,
         fallbackHeaderActions,
         connections,
-        usersQueries,
+        headerConnectionItems,
         switchConnection,
         registerPlacement,
         confirmRemoveConnection,
         handleAddConnection,
         handleOpenNotifications,
         currentProject,
-        usersProjectsQuery,
     ])
 
     if (HomePlaceholder) return HomePlaceholder

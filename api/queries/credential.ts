@@ -24,7 +24,9 @@ export async function fetchCredential(id: string) {
 
 export async function updateCredential(
     id: string,
-    payload: Partial<Pick<Credential, 'name' | 'type' | 'homeProject' | 'sharedWithProjects'>> & {
+    payload: Partial<
+        Pick<Credential, 'id' | 'name' | 'type' | 'homeProject' | 'sharedWithProjects'>
+    > & {
         data?: Record<string, unknown> | string
     }
 ) {

@@ -209,10 +209,6 @@ export default function LoginScreen() {
                 throw new Error('You are already connected to this instance')
             }
 
-            usePersistedStore.setState({
-                connections: [],
-                currentConnection: null,
-            })
             invalidateCurrentConnection()
 
             useStore.setState({

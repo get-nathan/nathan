@@ -52,7 +52,12 @@ export default function EditCredentialScreen() {
 
     const editCredentialMutation = useMutation({
         mutationFn: async (updatedCredential: any) => {
+            // n8n validates the PATCH body as a full credential entity, so
+            // `name` and `type` must always be sent alongside `data`
             await updateCredential(updatedCredential.credentialId, {
+                id: updatedCredential.credentialId,
+                name: updatedCredential.name,
+                type: updatedCredential.type,
                 data: updatedCredential.data,
             })
         },
@@ -87,8 +92,8 @@ export default function EditCredentialScreen() {
             {
                 text: 'Delete',
                 style: 'destructive',
-                onPress: async () => {
-                    await deleteCredentialMutation.mutateAsync()
+                onPress: () => {
+                    deleteCredentialMutation.mutate()
                 },
             },
         ])
@@ -234,8 +239,10 @@ export default function EditCredentialScreen() {
                                       )
                                     : editableCredential.data
 
-                                await editCredentialMutation.mutateAsync({
+                                editCredentialMutation.mutate({
                                     credentialId,
+                                    name: editableCredential.name,
+                                    type: editableCredential.type,
                                     data: prunedData,
                                 })
                             }}

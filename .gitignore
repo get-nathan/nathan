@@ -48,3 +48,4 @@ editor-ui
 *openapi.yaml
 .hot-updater/output
 keys/
+/*.yaml

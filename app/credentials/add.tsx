@@ -55,7 +55,8 @@ export default function AddCredentialScreen() {
     const isValid = useMemo(() => {
         if (!schema || !schemaQuery.data) return false
         const propsValid = computeRequiredPropertiesFilled(schemaQuery.data, schema, data)
-        return propsValid && name.trim().length > 0 && !isOAuth
+        // server requires credential names to be 3-128 characters
+        return propsValid && name.trim().length >= 3 && !isOAuth
     }, [schema, schemaQuery.data, data, name, isOAuth])
 
     const createMutation = useMutation({
@@ -122,6 +123,7 @@ export default function AddCredentialScreen() {
                                 onChangeText={setName}
                                 placeholder="Credential name"
                                 placeholderTextColor={COLORS.textMuted}
+                                maxLength={128}
                                 style={{
                                     borderRadius: 8,
                                     paddingHorizontal: 12,
@@ -150,7 +152,7 @@ export default function AddCredentialScreen() {
                         disabled={createMutation.isPending || !isValid}
                         onPress={async () => {
                             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
-                            await createMutation.mutateAsync()
+                            createMutation.mutate()
                         }}
                     >
                         <Text
