@@ -28,6 +28,7 @@ if (Platform.OS === 'android') {
 
 try {
     setBackgroundColorAsync('#12181F') // setting it in app.json does not seem to have an effect
+        .catch((error) => console.error(error))
 } catch (error) {
     console.error(error)
 }
